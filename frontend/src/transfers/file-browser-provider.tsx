@@ -309,7 +309,13 @@ function UploadTransferRow({
 			<div className="flex items-center justify-between gap-2">
 				<div className="min-w-0">
 					<span className="block truncate font-semibold">{upload.name}</span>
-					<span className="text-[12px] text-[var(--fb-muted)]">{formatUploadStatus(upload)}</span>
+					<span
+						className={`block text-[12px] ${
+							upload.status === 'failed' ? 'text-[var(--fb-danger)]' : 'text-[var(--fb-muted)]'
+						}`}
+					>
+						{formatUploadStatus(upload)}
+					</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
 					{['queued', 'uploading'].includes(upload.status) ? (
@@ -458,6 +464,10 @@ function formatUploadStatus(upload: UploadTransfer): string {
 		completed: 'Hoàn tất'
 	}
 	const statusLabel = statusMap[upload.status] ?? upload.status
+
+	if (upload.status === 'failed' && upload.error) {
+		return `${statusLabel}: ${upload.error}`
+	}
 
 	if (
 		upload.status !== 'uploading' ||

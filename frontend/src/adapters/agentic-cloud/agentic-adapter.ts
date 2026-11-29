@@ -311,34 +311,32 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	}
 
 	async upload(path: string, file: File, opts?: FileBrowserUploadOptions): Promise<FileNode<Record<string, unknown>>> {
-		const normalized = normalizeFileBrowserPath(path)
+		let normalized = normalizeFileBrowserPath(path)
 		const parentPath = getFileBrowserDirname(normalized)
-		const fileName = file.name || getFileBrowserBasename(normalized)
 
 		await this.ensureRootNodeId()
 		const parentId = parentPath === ROOT_PATH ? this.rootNodeId : this.pathToId.get(parentPath)
 
+		// Handle conflict resolution before requesting presigned upload URL
+		if (this.pathToId.has(normalized)) {
+			if (opts?.onConflict === 'replace') {
+				await this.delete([normalized])
+			} else if (opts?.onConflict === 'keep-both') {
+				normalized = this.nextAvailableUploadPath(normalized)
+			}
+		}
+
+		let fileName = getFileBrowserBasename(normalized) || file.name
+
 		// 1. Calculate file SHA-256 hash
 		const hash = await calculateSha256(file)
 
-		// 2. Request Presigned Upload URL
-		const res = await this.client.post<UploadUrlsResponse>('/api/v1/storage-service/files/upload-urls', {
-			files: [
-				{
-					parent_id: parentId ? String(parentId) : null,
-					name: fileName,
-					size: file.size,
-					mime_type: file.type || 'application/octet-stream',
-					hash
-				}
-			]
-		})
+		// 2. Request Presigned Upload URL (with automatic retry for keep-both if backend still reports name collision)
+		let res = await this.requestUploadUrl(parentId, fileName, file, hash, opts?.onConflict, normalized)
+		normalized = res.normalizedPath
+		fileName = res.fileName
 
-		if (!res.success || !res.data?.presigned_urls?.length) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Không thể yêu cầu URL tải lên.')
-		}
-
-		const presigned = res.data.presigned_urls[0]
+		const presigned = res.presigned
 		const nodeId = String(presigned.node_id)
 		this.pathToId.set(normalized, nodeId)
 		this.idToPath.set(nodeId, normalized)
@@ -408,6 +406,80 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 				nodeStatus: 'ACTIVE'
 			}
 		}
+	}
+
+	private nextAvailableUploadPath(path: string, startIndex = 1): string {
+		const dir = getFileBrowserDirname(path)
+		const basename = getFileBrowserBasename(path)
+		const dotIndex = basename.lastIndexOf('.')
+		const hasExtension = dotIndex > 0
+		const rawStem = hasExtension ? basename.slice(0, dotIndex) : basename
+		const stem = rawStem.replace(/\s+\(\d+\)$/, '')
+		const extension = hasExtension ? basename.slice(dotIndex) : ''
+
+		for (let index = startIndex; index < Number.MAX_SAFE_INTEGER; index += 1) {
+			const candidate = joinFileBrowserPath(dir, `${stem} (${index})${extension}`)
+			if (!this.pathToId.has(candidate)) {
+				return candidate
+			}
+		}
+
+		throw new FileBrowserAdapterError('conflict', `Không thể cấp phát tên tệp duy nhất cho ${path}`)
+	}
+
+	private async requestUploadUrl(
+		parentId: string | null | undefined,
+		initialFileName: string,
+		file: File,
+		hash: string,
+		onConflict: FileBrowserUploadOptions['onConflict'],
+		initialNormalizedPath: string
+	): Promise<{
+		presigned: UploadUrlsResponse['presigned_urls'][0]
+		fileName: string
+		normalizedPath: string
+	}> {
+		let currentPath = initialNormalizedPath
+		let currentName = initialFileName
+		const maxAttempts = onConflict === 'keep-both' ? 20 : 1
+
+		for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+			try {
+				const res = await this.client.post<UploadUrlsResponse>('/api/v1/storage-service/files/upload-urls', {
+					files: [
+						{
+							parent_id: parentId ? String(parentId) : null,
+							name: currentName,
+							size: file.size,
+							mime_type: file.type || 'application/octet-stream',
+							hash
+						}
+					]
+				})
+
+				if (!res.success || !res.data?.presigned_urls?.length) {
+					throw new FileBrowserAdapterError('conflict', res.message || 'Không thể yêu cầu URL tải lên.')
+				}
+
+				return {
+					presigned: res.data.presigned_urls[0],
+					fileName: currentName,
+					normalizedPath: currentPath
+				}
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err)
+				const isNameCollision =
+					msg.includes('đã tồn tại') || msg.includes('trùng lặp') || msg.toLowerCase().includes('already exists')
+				if (onConflict === 'keep-both' && isNameCollision && attempt < maxAttempts) {
+					currentPath = this.nextAvailableUploadPath(initialNormalizedPath, attempt)
+					currentName = getFileBrowserBasename(currentPath)
+					continue
+				}
+				throw err instanceof FileBrowserAdapterError ? err : new FileBrowserAdapterError('conflict', msg)
+			}
+		}
+
+		throw new FileBrowserAdapterError('conflict', 'Không thể yêu cầu URL tải lên do trùng tên tệp.')
 	}
 
 	async stat(path: string): Promise<FileNode<Record<string, unknown>>> {
