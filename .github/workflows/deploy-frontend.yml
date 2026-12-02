@@ -1,7 +1,7 @@
 name: Deploy frontend
 on:
   push:
-    branches: ["develop"]
+    branches: ["main"]
     paths:
       - "frontend/**"
       - ".github/workflows/deploy-frontend.yml"

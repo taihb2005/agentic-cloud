@@ -1,7 +1,7 @@
 name: Deploy Storage Service
 on:
   push:
-    branches: ["develop"]
+    branches: ["main"]
     paths:
       - "backend/services/storage-service/**"
       - ".github/workflows/deploy-storage-service.yml"

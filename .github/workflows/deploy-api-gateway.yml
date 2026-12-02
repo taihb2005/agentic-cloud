@@ -1,7 +1,7 @@
 name: Deploy Api Gateway
 on:
   push:
-    branches: ["develop"]
+    branches: ["main"]
     paths:
       - "backend/api-gateway/**"
       - ".github/workflows/deploy-api-gateway.yml"
