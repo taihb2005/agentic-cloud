@@ -7,6 +7,18 @@ export default defineConfig({
 	resolve: {
 		tsconfigPaths: true
 	},
+	server: {
+		host: true, // Đảm bảo Vite lắng nghe trên mọi giao diện mạng
+		allowedHosts: [
+			'msi.taildfa2d9.ts.net',
+			'.ts.net' // Cho phép tất cả tên miền phụ thuộc Tailscale
+		]
+	},
+	preview: {
+		host: true,
+		port: 5173,
+		allowedHosts: ['msi.taildfa2d9.ts.net'],
+	},
 	build: {
 		lib: {
 			entry: {

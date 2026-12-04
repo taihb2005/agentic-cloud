@@ -80,11 +80,13 @@ export {
 	type UploadTransferGroup
 } from './transfers/transfer-manager'
 export {
+	AgenticCloudStarredAdapter,
 	AgenticCloudStorageAdapter,
 	ApiClient,
 	apiClient,
 	getEnvGatewayUrl,
 	type AgenticCloudAdapterOptions,
+	type AgenticCloudStarredAdapterOptions,
 	type ApiResponse,
 	type AuthResponseData,
 	type UserQuotaResponse,

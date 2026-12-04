@@ -106,6 +106,8 @@ Các mã lỗi nghiệp vụ chuẩn trong `OperationFailure` (`FailureCode`):
 | | `DELETE` | `/storage-service/nodes/trash/permanent` | Xóa vĩnh viễn các node hoặc dọn sạch thùng rác |
 | **Tải lên Tệp (Upload)** | `POST` | `/storage-service/files/upload-urls` | Xin cấp Presigned URL để upload file lên MinIO |
 | **Tải xuống Tệp (Download)** | `POST` | `/storage-service/files/download-urls` | Xin cấp Presigned URL để tải file từ MinIO |
+| | `GET` | `/storage-service/nodes/folders/{id}/download` | Tải toàn bộ một thư mục dưới dạng ZIP (HTTP Streaming) |
+| | `POST` | `/storage-service/files/download-zip` | Tải nhiều tệp và/hoặc thư mục dưới dạng một tệp ZIP (Streaming) |
 | **Chia sẻ File/Folder & Phân quyền** | `POST` | `/storage-service/nodes/{id}/share` | Thiết lập chia sẻ (`USER_GROUP` hoặc `PUBLIC_LINK`) với đúng 1 quyền (`VIEW`/`EDIT`) |
 | | `GET` | `/storage-service/nodes/{id}/share` | Xem chi tiết cấu hình chia sẻ hiện tại (Chỉ Chủ sở hữu) |
 | | `PUT` | `/storage-service/nodes/{id}/share/users` | Cập nhật danh sách user hoặc đổi quyền nhóm user |
@@ -114,6 +116,8 @@ Các mã lỗi nghiệp vụ chuẩn trong `OperationFailure` (`FailureCode`):
 | | `POST` | `/storage-service/nodes/{id}/verify-password` | Nhập mật khẩu để mở khóa node và nhận `share_access_token` |
 | | `GET` | `/storage-service/nodes/shared-with-me` | Danh sách file/folder được chia sẻ với user hiện tại |
 | | `GET` | `/storage-service/shares/public/{token}` | Xem thông tin và truy cập file/folder qua Public Link |
+| | `GET` | `/storage-service/shares/public/{shareToken}/download-folder` | Tải thư mục công khai (hoặc thư mục con) dạng ZIP (Streaming) |
+| | `POST` | `/storage-service/shares/public/{shareToken}/download-zip` | Tải nhiều tệp/thư mục trong phạm vi public link dạng ZIP (Streaming) |
 | *(Xem đặc tả chi tiết tại [node_sharing.md](storage/node_sharing.md))* | | | |
 
 ---
@@ -672,6 +676,25 @@ Header bắt buộc: `X-User-Id: <UUID>`
   "timestamp": "2026-10-30T10:30:00Z"
 }
 ```
+
+#### 4.6.2. Tải xuống một Thư mục dưới dạng ZIP (`FolderDownloadController`)
+
+- **Endpoint:** `GET /storage-service/nodes/folders/{id}/download` (hỗ trợ `/nodes/folders/{id}/download`)
+- **Headers:** `X-User-Id: <UUID>` *(Bắt buộc)*, `X-Share-Access-Token: <token>` *(Tùy chọn cho shared node có mật khẩu)*
+- **Response `200 OK` (`application/zip`):** Stream trực tiếp nội dung thư mục (bao gồm thư mục rỗng) qua `StreamingResponseBody` với headers `Content-Disposition`, `X-Zip-File-Count`, `X-Zip-Total-Bytes`, `X-Zip-Skipped-Count`. Lỗi trước khi stream trả HTTP status thực tế (`400`/`403`/`404`/`413`/`429`) dạng JSON `ApiResponse`.
+
+#### 4.6.3. Tải xuống nhiều Tệp và/hoặc Thư mục dưới dạng ZIP (`FolderDownloadController`)
+
+- **Endpoint:** `POST /storage-service/files/download-zip` (hỗ trợ `/files/download-zip`)
+- **Headers:** `X-User-Id: <UUID>` *(Bắt buộc)*, `X-Share-Access-Token: <token1,token2>` *(Tùy chọn)*
+- **Request Body (`DownloadZipRequest`):**
+  ```json
+  {
+    "node_ids": ["12", "18", "25"],
+    "archive_name": "tai-lieu-du-an"
+  }
+  ```
+- **Giới hạn mặc định:** Tối đa `100` ID mỗi request (`@Size(max=100)`), tối đa `1000` tệp và `500 MB` trong cây giải nén (`413`), tối đa `2` luồng đồng thời mỗi user / `10` luồng toàn hệ thống (`429`). Tự động gộp tổ tiên/con lồng nhau, chống Zip Slip và khử trùng tên không phân biệt hoa thường.
 
 ---
 

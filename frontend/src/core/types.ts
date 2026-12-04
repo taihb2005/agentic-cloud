@@ -38,7 +38,7 @@ export type FileBrowserAdapter<TMetadata = unknown> = {
 	list(path: string, opts?: FileBrowserListOptions): Promise<FileBrowserListResult<TMetadata>>
 	createFolder?(path: string): Promise<FileNode<TMetadata>>
 	delete(paths: string[]): Promise<void>
-	signedUrl(path: string): Promise<string>
+	signedUrl(path: string, opts?: { disposition?: 'inline' | 'attachment' }): Promise<string>
 	upload(path: string, file: File, opts?: FileBrowserUploadOptions): Promise<FileNode<TMetadata>>
 
 	rename?(path: string, newName: string): Promise<FileNode<TMetadata>>
@@ -58,7 +58,7 @@ export type FileBrowserAdapter<TMetadata = unknown> = {
 	completeMultipartUpload?(args: { uploadId: string; parts: MultipartUploadPart[] }): Promise<FileNode<TMetadata>>
 	abortMultipartUpload?(uploadId: string): Promise<void>
 
-	bulkDownloadUrl?(paths: string[]): Promise<{ url: string; expiresAt: string }>
+	bulkDownloadUrl?(paths: string[]): Promise<{ url: string; expiresAt: string; fileName?: string }>
 }
 
 export class FileBrowserAdapterError extends Error {

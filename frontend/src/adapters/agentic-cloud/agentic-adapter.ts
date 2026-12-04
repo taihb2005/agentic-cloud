@@ -33,6 +33,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	private rootNodeId: string | null = null
 	private readonly pathToId = new Map<string, string>()
 	private readonly idToPath = new Map<string, string>()
+	private readonly pathToKind = new Map<string, 'file' | 'folder'>()
 
 	constructor(options: AgenticCloudAdapterOptions = {}) {
 		if (options.client) {
@@ -52,10 +53,181 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		this.rootNodeId = id
 		this.pathToId.set(ROOT_PATH, id)
 		this.idToPath.set(id, ROOT_PATH)
+		this.pathToKind.set(ROOT_PATH, 'folder')
 	}
 
 	getRootNodeId(): string | null {
 		return this.rootNodeId
+	}
+
+	getNodeIdByPath(path: string): string | undefined {
+		return this.pathToId.get(normalizeFileBrowserPath(path))
+	}
+
+	/**
+	 * Resolves a node by ID, populating ancestor path caches so FileBrowser
+	 * can immediately navigate to the node's folder (and open it if it is a file).
+	 */
+	async resolveNodeById(nodeId: string): Promise<{
+		path: string
+		parentPath: string
+		isFolder: boolean
+		node: NodeResponse
+	}> {
+		const normalizedId = String(nodeId).trim()
+		if (!normalizedId) {
+			throw new FileBrowserAdapterError('not_found', 'ID node không hợp lệ.')
+		}
+
+		await this.ensureRootNodeId()
+
+		const res = await this.client.get<NodeResponse>(`/api/v1/storage-service/nodes/${encodeURIComponent(normalizedId)}`)
+		if (!res.success || !res.data) {
+			throw new FileBrowserAdapterError('not_found', res.message || `Không tìm thấy node: ${normalizedId}`)
+		}
+
+		const node = res.data
+		const resolvedId = String(node.id)
+		const isRoot =
+			node.path === 'root' ||
+			(this.rootNodeId !== null && resolvedId === this.rootNodeId) ||
+			(node.parent_id == null && node.name === 'root')
+
+		if (isRoot) {
+			this.setRootNodeId(resolvedId)
+			return {
+				path: ROOT_PATH,
+				parentPath: ROOT_PATH,
+				isFolder: true,
+				node
+			}
+		}
+
+		const ancestorIds = (node.path || '')
+			.split('.')
+			.map((part) => part.trim())
+			.filter((part) => part.length > 0 && part !== 'root' && part !== this.rootNodeId && part !== resolvedId)
+
+		const ancestorNames = new Map<string, string>()
+		const missingAncestorIds: string[] = []
+		for (const ancestorId of ancestorIds) {
+			const cachedPath = this.idToPath.get(ancestorId)
+			if (cachedPath) {
+				ancestorNames.set(ancestorId, getFileBrowserBasename(cachedPath))
+			} else {
+				missingAncestorIds.push(ancestorId)
+			}
+		}
+
+		if (missingAncestorIds.length > 0) {
+			const ancestorResponses = await Promise.all(
+				missingAncestorIds.map(async (ancestorId) => {
+					const ancestorRes = await this.client.get<NodeResponse>(
+						`/api/v1/storage-service/nodes/${encodeURIComponent(ancestorId)}`
+					)
+					if (!ancestorRes.success || !ancestorRes.data) {
+						throw new FileBrowserAdapterError(
+							'not_found',
+							ancestorRes.message || `Không tìm thấy thư mục cha: ${ancestorId}`
+						)
+					}
+					return { id: ancestorId, name: ancestorRes.data.name }
+				})
+			)
+			for (const entry of ancestorResponses) {
+				ancestorNames.set(entry.id, entry.name)
+			}
+		}
+
+		let accPath = ROOT_PATH
+		for (const ancestorId of ancestorIds) {
+			const ancestorName = ancestorNames.get(ancestorId)
+			if (!ancestorName) continue
+			accPath = joinFileBrowserPath(accPath, ancestorName)
+			this.pathToId.set(accPath, ancestorId)
+			this.idToPath.set(ancestorId, accPath)
+			this.pathToKind.set(accPath, 'folder')
+		}
+
+		const parentPath = accPath
+		const fullPath = joinFileBrowserPath(parentPath, node.name)
+		this.pathToId.set(fullPath, resolvedId)
+		this.idToPath.set(resolvedId, fullPath)
+		this.pathToKind.set(fullPath, node.is_folder ? 'folder' : 'file')
+
+		return {
+			path: fullPath,
+			parentPath,
+			isFolder: Boolean(node.is_folder),
+			node
+		}
+	}
+
+	/**
+	 * Ensures a human-readable folder path (e.g. /Docs/Sub) is resolved in pathToId
+	 * when accessed directly (cold reload with ?path=...).
+	 */
+	private async resolveFolderPath(path: string): Promise<string | undefined> {
+		const normalized = normalizeFileBrowserPath(path)
+		if (normalized === ROOT_PATH) {
+			return this.rootNodeId ?? undefined
+		}
+		const cached = this.pathToId.get(normalized)
+		if (cached) {
+			return cached
+		}
+
+		const segments = normalized.split('/').filter(Boolean)
+		let current = ROOT_PATH
+		let currentId: string | undefined = this.rootNodeId ?? undefined
+
+		for (const segment of segments) {
+			const nextPath = joinFileBrowserPath(current, segment)
+			let nextId = this.pathToId.get(nextPath)
+			if (!nextId) {
+				const queryParams: Record<string, string | number | undefined> = {
+					page: 0,
+					size: 200,
+					sort: 'name,asc'
+				}
+				if (currentId) {
+					queryParams.parent_id = currentId
+				}
+				const res = await this.client.get<PagedResponse<NodeResponse>>(
+					'/api/v1/storage-service/nodes',
+					queryParams
+				)
+				if (!res.success || !res.data) {
+					return undefined
+				}
+				for (const item of res.data.content) {
+					const itemPath = joinFileBrowserPath(current, item.name)
+					const itemId = String(item.id)
+					this.pathToId.set(itemPath, itemId)
+					this.idToPath.set(itemId, itemPath)
+					this.pathToKind.set(itemPath, item.is_folder ? 'folder' : 'file')
+				}
+				nextId = this.pathToId.get(nextPath)
+			}
+			if (!nextId) {
+				return undefined
+			}
+			current = nextPath
+			currentId = nextId
+		}
+
+		return currentId
+	}
+
+	clearPathCache(): void {
+		this.pathToId.clear()
+		this.idToPath.clear()
+		this.pathToKind.clear()
+		if (this.rootNodeId) {
+			this.pathToId.set(ROOT_PATH, this.rootNodeId)
+			this.idToPath.set(this.rootNodeId, ROOT_PATH)
+			this.pathToKind.set(ROOT_PATH, 'folder')
+		}
 	}
 
 	private async ensureRootNodeId(): Promise<string | null> {
@@ -86,7 +258,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		if (normalized === ROOT_PATH) {
 			parentId = this.rootNodeId ?? undefined
 		} else {
-			parentId = this.pathToId.get(normalized)
+			parentId = this.pathToId.get(normalized) ?? (await this.resolveFolderPath(normalized))
 			if (!parentId) {
 				throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục: ${normalized}`)
 			}
@@ -119,6 +291,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 
 			this.pathToId.set(childPath, nodeId)
 			this.idToPath.set(nodeId, childPath)
+			this.pathToKind.set(childPath, node.is_folder ? 'folder' : 'file')
 
 			items.push({
 				id: nodeId,
@@ -161,6 +334,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const nodeId = String(node.id)
 		this.pathToId.set(normalized, nodeId)
 		this.idToPath.set(nodeId, normalized)
+		this.pathToKind.set(normalized, 'folder')
 
 		return {
 			id: nodeId,
@@ -193,9 +367,12 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const parentPath = getFileBrowserDirname(normalized)
 		const newPath = joinFileBrowserPath(parentPath, newName)
 
+		const prevKind = this.pathToKind.get(normalized)
 		this.pathToId.delete(normalized)
 		this.pathToId.set(newPath, nodeId)
 		this.idToPath.set(nodeId, newPath)
+		this.pathToKind.delete(normalized)
+		this.pathToKind.set(newPath, res.data.is_folder ? 'folder' : (prevKind ?? 'file'))
 
 		const node = res.data
 		return {
@@ -248,9 +425,14 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			if (id) {
 				const baseName = getFileBrowserBasename(norm)
 				const nextPath = joinFileBrowserPath(targetPath, baseName)
+				const kind = this.pathToKind.get(norm)
 				this.pathToId.delete(norm)
 				this.pathToId.set(nextPath, id)
 				this.idToPath.set(id, nextPath)
+				this.pathToKind.delete(norm)
+				if (kind) {
+					this.pathToKind.set(nextPath, kind)
+				}
 			}
 		}
 	}
@@ -281,26 +463,64 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			if (id) {
 				this.pathToId.delete(norm)
 				this.idToPath.delete(id)
+				this.pathToKind.delete(norm)
 			}
 		}
 	}
 
-	async signedUrl(path: string): Promise<string> {
+	async bulkDownloadUrl(paths: string[]): Promise<{ url: string; expiresAt: string; fileName?: string }> {
+		if (!paths || paths.length === 0) {
+			throw new FileBrowserAdapterError('invalid_path', 'Danh sách đường dẫn tải xuống không được để trống.')
+		}
+
+		const normalizedPaths = paths.map((p) => normalizeFileBrowserPath(p))
+		const nodeIds: string[] = []
+		for (const normalized of normalizedPaths) {
+			const nodeId = this.pathToId.get(normalized)
+			if (!nodeId) {
+				throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của phần tử: ${normalized}`)
+			}
+			nodeIds.push(nodeId)
+		}
+
+		const isSingleFolder =
+			nodeIds.length === 1 && this.pathToKind.get(normalizedPaths[0]) === 'folder'
+
+		const archive = isSingleFolder
+			? await this.client.downloadFolderZip(nodeIds[0])
+			: await this.client.downloadNodesZip(nodeIds)
+
+		return {
+			url: URL.createObjectURL(archive.blob),
+			fileName: archive.fileName,
+			expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString()
+		}
+	}
+
+	async signedUrl(path: string, opts?: { disposition?: 'inline' | 'attachment' }): Promise<string> {
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
 			throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của tệp: ${normalized}`)
 		}
 
+		const isInline = opts?.disposition === 'inline'
+		const endpoint = isInline
+			? '/api/v1/storage-service/files/download-urls?disposition=inline'
+			: '/api/v1/storage-service/files/download-urls'
+		const headers: Record<string, string> = isInline
+			? { 'Content-Disposition': 'inline' }
+			: {
+					'Content-Disposition': 'attachment',
+					'X-Download': 'true'
+				}
+
 		const res = await this.client.post<DownloadUrlsResponse>(
-			'/api/v1/storage-service/files/download-urls',
+			endpoint,
 			{
 				files: [{ node_id: nodeId }]
 			},
-			{
-				'Content-Disposition': 'attachment',
-				'X-Download': 'true'
-			}
+			headers
 		)
 
 		if (!res.success || !res.data?.download_urls?.length) {
@@ -340,6 +560,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const nodeId = String(presigned.node_id)
 		this.pathToId.set(normalized, nodeId)
 		this.idToPath.set(nodeId, normalized)
+		this.pathToKind.set(normalized, 'file')
 
 		// 3. Instant upload check (deduplication)
 		if (presigned.instant_uploaded) {
@@ -495,6 +716,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		}
 
 		const node = res.data
+		this.pathToKind.set(normalized, node.is_folder ? 'folder' : 'file')
 		return {
 			id: String(node.id),
 			name: node.name,

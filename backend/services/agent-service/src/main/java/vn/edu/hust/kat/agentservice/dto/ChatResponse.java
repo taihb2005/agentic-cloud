@@ -30,4 +30,13 @@ public class ChatResponse {
 
     @JsonProperty("undoable_actions")
     private List<AuditActionSummaryDto> undoableActions;
+
+    @JsonProperty("cancelled")
+    private Boolean cancelled;
+
+    @JsonProperty("rolled_back_count")
+    private Integer rolledBackCount;
+
+    @JsonProperty("rollback_failed_count")
+    private Integer rollbackFailedCount;
 }

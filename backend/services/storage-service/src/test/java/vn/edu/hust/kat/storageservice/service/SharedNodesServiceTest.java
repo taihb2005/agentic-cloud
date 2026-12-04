@@ -12,7 +12,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
-import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.storageservice.dto.response.EffectiveAccessResponse;
 import vn.edu.hust.kat.storageservice.dto.response.PagedResponse;
 import vn.edu.hust.kat.storageservice.dto.response.SharedWithMeNodeResponse;
@@ -42,9 +41,6 @@ class SharedNodesServiceTest {
     @Mock
     private FsNodeShareUserRepository fsNodeShareUserRepository;
 
-    @Mock
-    private PublicShareTokenService publicShareTokenService;
-
     @InjectMocks
     private SharedNodesService sharedNodesService;
 
@@ -72,17 +68,25 @@ class SharedNodesServiceTest {
     }
 
     @Test
-    @DisplayName("getSharedWithMe - Lấy danh sách chia sẻ thành công")
+    @DisplayName("getSharedWithMe - Lấy danh sách chia sẻ kèm share_token và shared_url thành công")
     void testGetSharedWithMe_Success() {
-        FsShare shareWithPassword = FsShare.builder().isPasswordProtected(true).build();
-        FsShare shareNoPassword = FsShare.builder().isPasswordProtected(false).build();
+        FsShare share1 = FsShare.builder()
+                .shareToken("tok_folder_5")
+                .sharedUrl("http://localhost:5000/?share=tok_folder_5")
+                .status(FsShare.ShareStatus.ACTIVE)
+                .build();
+        FsShare share2 = FsShare.builder()
+                .shareToken("tok_file_14")
+                .sharedUrl("http://localhost:5000/?share=tok_file_14")
+                .status(FsShare.ShareStatus.ACTIVE)
+                .build();
 
         FsNode folderNode = FsNode.builder()
                 .id(5L)
                 .name("Tai-lieu-du-an-2026")
                 .isFolder(true)
                 .user(ownerUser)
-                .share(shareWithPassword)
+                .share(share1)
                 .build();
 
         FsNode fileNode = FsNode.builder()
@@ -90,7 +94,7 @@ class SharedNodesServiceTest {
                 .name("Thiet-ke-kien-truc.docx")
                 .isFolder(false)
                 .user(ownerUser)
-                .share(shareNoPassword)
+                .share(share2)
                 .mimeType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                 .sizeBytes(524288L)
                 .build();
@@ -114,7 +118,7 @@ class SharedNodesServiceTest {
                 .thenReturn(page);
 
         PagedResponse<SharedWithMeNodeResponse> result = sharedNodesService.getSharedWithMe(
-                bobUserId, null, null, null, 0, 20, "shared_at,desc", null
+                bobUserId, null, null, null, 0, 20, "shared_at,desc"
         );
 
         assertNotNull(result);
@@ -124,22 +128,21 @@ class SharedNodesServiceTest {
         assertEquals(5L, r1.getNodeId());
         assertEquals("Tai-lieu-du-an-2026", r1.getName());
         assertTrue(r1.getIsFolder());
-        assertTrue(r1.getIsPasswordProtected());
-        assertFalse(r1.getIsUnlocked()); // no token provided
+        assertEquals("tok_folder_5", r1.getShareToken());
+        assertEquals("http://localhost:5000/?share=tok_folder_5", r1.getSharedUrl());
 
         SharedWithMeNodeResponse r2 = result.getContent().get(1);
         assertEquals(14L, r2.getNodeId());
         assertFalse(r2.getIsFolder());
-        assertFalse(r2.getIsPasswordProtected());
-        assertTrue(r2.getIsUnlocked());
         assertEquals("EDIT", r2.getPermission());
+        assertEquals("tok_file_14", r2.getShareToken());
     }
 
     @Test
     @DisplayName("getSharedWithMe - node_type không hợp lệ ném BadRequestException")
     void testGetSharedWithMe_InvalidNodeType() {
         assertThrows(BadRequestException.class, () ->
-                sharedNodesService.getSharedWithMe(bobUserId, "INVALID", null, null, 0, 20, null, null)
+                sharedNodesService.getSharedWithMe(bobUserId, "INVALID", null, null, 0, 20, null)
         );
     }
 
@@ -147,7 +150,7 @@ class SharedNodesServiceTest {
     @DisplayName("getSharedWithMe - permission không hợp lệ ném BadRequestException")
     void testGetSharedWithMe_InvalidPermission() {
         assertThrows(BadRequestException.class, () ->
-                sharedNodesService.getSharedWithMe(bobUserId, null, "ADMIN", null, 0, 20, null, null)
+                sharedNodesService.getSharedWithMe(bobUserId, null, "ADMIN", null, 0, 20, null)
         );
     }
 
@@ -163,14 +166,13 @@ class SharedNodesServiceTest {
 
         when(fsNodeRepository.findById(10L)).thenReturn(Optional.of(node));
 
-        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(ownerId, 10L, null);
+        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(ownerId, 10L);
 
         assertNotNull(response);
         assertEquals(10L, response.getNodeId());
         assertTrue(response.getIsOwner());
         assertEquals("OWNER", response.getEffectivePermission());
         assertFalse(response.getIsInherited());
-        assertTrue(response.getIsUnlocked());
         assertTrue(response.getCanView());
         assertTrue(response.getCanEdit());
     }
@@ -183,7 +185,7 @@ class SharedNodesServiceTest {
                 .name("SharedFolder")
                 .isFolder(true)
                 .user(ownerUser)
-                .share(FsShare.builder().isPasswordProtected(false).build())
+                .share(FsShare.builder().status(FsShare.ShareStatus.ACTIVE).build())
                 .build();
 
         FsNodeShareUser directShare = FsNodeShareUser.builder()
@@ -195,14 +197,12 @@ class SharedNodesServiceTest {
         when(fsNodeRepository.findById(5L)).thenReturn(Optional.of(node));
         when(fsNodeShareUserRepository.findByNodeIdAndUserId(5L, bobUserId)).thenReturn(Optional.of(directShare));
 
-        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(bobUserId, 5L, null);
+        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(bobUserId, 5L);
 
         assertNotNull(response);
         assertFalse(response.getIsOwner());
         assertEquals("VIEW", response.getEffectivePermission());
         assertFalse(response.getIsInherited());
-        assertFalse(response.getIsPasswordProtected());
-        assertTrue(response.getIsUnlocked());
         assertTrue(response.getCanView());
         assertFalse(response.getCanEdit());
     }
@@ -211,8 +211,7 @@ class SharedNodesServiceTest {
     @DisplayName("checkEffectiveAccess - Quyền kế thừa từ thư mục cha (Inherited Share)")
     void testCheckEffectiveAccess_InheritedShare() {
         FsShare folderShare = FsShare.builder()
-                .isPasswordProtected(true)
-                .passwordHash("hash")
+                .status(FsShare.ShareStatus.ACTIVE)
                 .build();
 
         FsNode parentFolder = FsNode.builder()
@@ -240,10 +239,8 @@ class SharedNodesServiceTest {
         when(fsNodeRepository.findById(12L)).thenReturn(Optional.of(childFile));
         when(fsNodeShareUserRepository.findByNodeIdAndUserId(12L, bobUserId)).thenReturn(Optional.empty());
         when(fsNodeShareUserRepository.findByNodeIdAndUserId(5L, bobUserId)).thenReturn(Optional.of(ancestorShare));
-        when(publicShareTokenService.isNodeUnlockedByUserToken(eq("valid_token"), eq(bobUserId), any(FsNode.class), eq(5L), any()))
-                .thenReturn(true);
 
-        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(bobUserId, 12L, "valid_token");
+        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(bobUserId, 12L);
 
         assertNotNull(response);
         assertEquals(12L, response.getNodeId());
@@ -253,8 +250,6 @@ class SharedNodesServiceTest {
         assertTrue(response.getIsInherited());
         assertEquals(5L, response.getInheritedFromNodeId());
         assertEquals("Tai-lieu-du-an-2026", response.getInheritedFromNodeName());
-        assertTrue(response.getIsPasswordProtected());
-        assertTrue(response.getIsUnlocked());
         assertTrue(response.getCanView());
         assertFalse(response.getCanEdit());
     }
@@ -273,7 +268,80 @@ class SharedNodesServiceTest {
         when(fsNodeShareUserRepository.findByNodeIdAndUserId(10L, bobUserId)).thenReturn(Optional.empty());
 
         assertThrows(AccessDeniedException.class, () ->
-                sharedNodesService.checkEffectiveAccess(bobUserId, 10L, null)
+                sharedNodesService.checkEffectiveAccess(bobUserId, 10L)
         );
+    }
+
+    @Test
+    @DisplayName("checkEffectiveAccess - Ranh giới tổ tiên gần nhất: thư mục con ghi đè USER_GROUP chặn user chỉ có quyền ở thư mục ông")
+    void testCheckEffectiveAccess_StopsAtNearestExplicitOverrideBoundary() {
+        FsNode grandParent = FsNode.builder()
+                .id(5L)
+                .name("Company")
+                .isFolder(true)
+                .user(ownerUser)
+                .share(FsShare.builder().id(UUID.randomUUID()).shareMode(FsShare.ShareMode.USER_GROUP).status(FsShare.ShareStatus.ACTIVE).build())
+                .build();
+        FsNode overriddenParent = FsNode.builder()
+                .id(6L)
+                .name("Finance-Secret")
+                .isFolder(true)
+                .user(ownerUser)
+                .parent(grandParent)
+                .share(FsShare.builder().id(UUID.randomUUID()).shareMode(FsShare.ShareMode.USER_GROUP).status(FsShare.ShareStatus.ACTIVE).build())
+                .build();
+        FsNode leafFile = FsNode.builder()
+                .id(7L)
+                .name("salary.xlsx")
+                .isFolder(false)
+                .user(ownerUser)
+                .parent(overriddenParent)
+                .build();
+
+        when(fsNodeRepository.findById(7L)).thenReturn(Optional.of(leafFile));
+        when(fsNodeShareUserRepository.findByNodeIdAndUserId(7L, bobUserId)).thenReturn(Optional.empty());
+        when(fsNodeShareUserRepository.findByNodeIdAndUserId(6L, bobUserId)).thenReturn(Optional.empty());
+
+        assertThrows(AccessDeniedException.class, () ->
+                sharedNodesService.checkEffectiveAccess(bobUserId, 7L)
+        );
+    }
+
+    @Test
+    @DisplayName("checkEffectiveAccess - Thừa kế quyền từ tổ tiên đang bật PUBLIC_LINK")
+    void testCheckEffectiveAccess_InheritedFromPublicLink() {
+        FsShare publicParentShare = FsShare.builder()
+                .shareMode(FsShare.ShareMode.PUBLIC_LINK)
+                .isPublic(true)
+                .permission(editPermission)
+                .status(FsShare.ShareStatus.ACTIVE)
+                .build();
+        FsNode parentFolder = FsNode.builder()
+                .id(5L)
+                .name("PublicWorkspace")
+                .isFolder(true)
+                .user(ownerUser)
+                .share(publicParentShare)
+                .build();
+        FsNode childFile = FsNode.builder()
+                .id(8L)
+                .name("guide.md")
+                .isFolder(false)
+                .user(ownerUser)
+                .parent(parentFolder)
+                .build();
+
+        when(fsNodeRepository.findById(8L)).thenReturn(Optional.of(childFile));
+        when(fsNodeShareUserRepository.findByNodeIdAndUserId(8L, bobUserId)).thenReturn(Optional.empty());
+
+        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(bobUserId, 8L);
+
+        assertFalse(response.getIsOwner());
+        assertEquals("EDIT", response.getEffectivePermission());
+        assertTrue(response.getIsInherited());
+        assertEquals(5L, response.getInheritedFromNodeId());
+        assertEquals("PublicWorkspace", response.getInheritedFromNodeName());
+        assertTrue(response.getCanView());
+        assertTrue(response.getCanEdit());
     }
 }

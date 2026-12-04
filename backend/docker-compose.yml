@@ -1,8 +1,7 @@
-name: agentic-cloud-platform
+name: agentic-cloud-backend
 
 include:
-  - docker/docker-compose.network.yml
-  - docker/common-service.yml
+  - docker/infra.yml
   - api-gateway/docker-compose.yml
   - services/user-service/docker-compose.yml
   - services/storage-service/docker-compose.yml

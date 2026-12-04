@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { RotateCcw, Trash2, RefreshCw, AlertTriangle } from 'lucide-react'
+import { AlertTriangle, FileText, Folder, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { apiClient } from '../../adapters/agentic-cloud/api-client'
 import { useAuth } from '../context/AuthContext'
 import { useNotification } from '../context/NotificationContext'
@@ -90,13 +90,15 @@ export const TrashView: React.FC = () => {
 	}
 
 	// Xóa vĩnh viễn (Permanent Delete)
-	const handlePermanentDelete = async (nodeIds: string[]) => {
-		const isAll = nodeIds.length === 0
+	const handlePermanentDelete = async (nodeIds: string[], isAll = false) => {
+		const targetIds = isAll ? items.map((item) => String(item.id)) : nodeIds
+		if (targetIds.length === 0) return
+
 		const confirmed = await confirm({
 			title: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
 			message: isAll
 				? 'Bạn có chắc chắn muốn dọn sạch thùng rác? Toàn bộ file sẽ bị xóa vĩnh viễn và không thể khôi phục!'
-				: `Bạn có chắc chắn muốn xóa vĩnh viễn ${nodeIds.length} mục đã chọn? Thao tác này không thể hoàn tác.`,
+				: `Bạn có chắc chắn muốn xóa vĩnh viễn ${targetIds.length} mục đã chọn? Thao tác này không thể hoàn tác.`,
 			type: 'danger',
 			confirmText: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
 			cancelText: 'Hủy'
@@ -105,7 +107,7 @@ export const TrashView: React.FC = () => {
 
 		setActionLoading(true)
 		try {
-			const res = await apiClient.permanentDeleteTrash(nodeIds)
+			const res = await apiClient.permanentDeleteTrash(targetIds)
 			if (res.success) {
 				setSelectedIds(new Set())
 				setConfirmEmpty(false)
@@ -113,7 +115,7 @@ export const TrashView: React.FC = () => {
 				await refreshQuota()
 				showToast({
 					type: 'success',
-					message: isAll ? 'Đã dọn sạch thùng rác!' : `Đã xóa vĩnh viễn ${nodeIds.length} mục!`
+					message: isAll ? 'Đã dọn sạch thùng rác!' : `Đã xóa vĩnh viễn ${targetIds.length} mục!`
 				})
 			} else {
 				throw new Error(res.message || 'Xóa vĩnh viễn thất bại')
@@ -134,7 +136,7 @@ export const TrashView: React.FC = () => {
 			<div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4 dark:border-neutral-800">
 				<div>
 					<h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-2">
-						<span className="text-2xl">🗑️</span>
+						<Trash2 className="size-6 text-gray-700 dark:text-neutral-200" />
 						<span>Thùng rác</span>
 					</h2>
 					<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
@@ -180,7 +182,7 @@ export const TrashView: React.FC = () => {
 					{items.length > 0 && (
 						<button
 							type="button"
-							onClick={() => handlePermanentDelete([])}
+							onClick={() => handlePermanentDelete(items.map((item) => String(item.id)), true)}
 							disabled={actionLoading}
 							className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300 transition"
 						>
@@ -205,7 +207,7 @@ export const TrashView: React.FC = () => {
 					</div>
 				) : items.length === 0 ? (
 					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 text-center dark:border-neutral-800">
-						<span className="text-4xl">✨</span>
+						<Sparkles className="size-10 text-indigo-400" />
 						<p className="mt-2 text-sm font-semibold text-gray-700 dark:text-neutral-300">
 							Thùng rác trống
 						</p>
@@ -252,7 +254,11 @@ export const TrashView: React.FC = () => {
 											</td>
 											<td className="py-3 px-3 font-medium text-gray-900 dark:text-white">
 												<div className="flex items-center gap-2.5">
-													<span className="text-xl">{node.is_folder ? '📁' : '📄'}</span>
+													{node.is_folder ? (
+														<Folder className="size-5 shrink-0 text-amber-500" />
+													) : (
+														<FileText className="size-5 shrink-0 text-indigo-500" />
+													)}
 													<span className="truncate max-w-xs">{node.name}</span>
 												</div>
 											</td>

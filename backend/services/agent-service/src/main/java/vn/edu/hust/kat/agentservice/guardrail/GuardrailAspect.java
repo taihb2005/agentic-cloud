@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import vn.edu.hust.kat.agentservice.context.ChatTurnContext;
 import vn.edu.hust.kat.agentservice.context.UserContextManager;
 import vn.edu.hust.kat.agentservice.entity.AgentAuditLog;
+import vn.edu.hust.kat.agentservice.exception.AgentExecutionCancelledException;
 import vn.edu.hust.kat.agentservice.grpc.StorageGrpcClient;
 import vn.edu.hust.kat.agentservice.guardrail.annotation.ReadAction;
 import vn.edu.hust.kat.agentservice.guardrail.annotation.SafeAction;
@@ -51,6 +52,9 @@ public class GuardrailAspect {
     public Object interceptReadAction(ProceedingJoinPoint joinPoint, ReadAction readAction) throws Throwable {
         UUID userId = userContextManager.getCurrentUserId();
         ChatTurnContext turnContext = userContextManager.getCurrentTurnContext();
+        if (turnContext != null) {
+            turnContext.throwIfCancelled();
+        }
 
         String methodName = joinPoint.getSignature().getName();
         Object[] rawArgs = joinPoint.getArgs();
@@ -70,6 +74,8 @@ public class GuardrailAspect {
             recordAudit(userId, turnContext, actionType, methodName, targetNodeId, inputPayload, null,
                     AgentAuditLog.Status.SUCCESS, AgentAuditLog.HitlStatus.NOT_REQUIRED, null);
             return result;
+        } catch (AgentExecutionCancelledException e) {
+            throw e;
         } catch (Exception e) {
             recordAudit(userId, turnContext, actionType, methodName, targetNodeId, inputPayload, null,
                     AgentAuditLog.Status.FAILED, AgentAuditLog.HitlStatus.NOT_REQUIRED, e.getMessage());
@@ -81,6 +87,9 @@ public class GuardrailAspect {
     public Object interceptSafeAction(ProceedingJoinPoint joinPoint, SafeAction safeAction) throws Throwable {
         UUID userId = userContextManager.getCurrentUserId();
         ChatTurnContext turnContext = userContextManager.getCurrentTurnContext();
+        if (turnContext != null) {
+            turnContext.throwIfCancelled();
+        }
 
         String methodName = joinPoint.getSignature().getName();
         Object[] rawArgs = joinPoint.getArgs();
@@ -115,6 +124,8 @@ public class GuardrailAspect {
             recordAudit(userId, turnContext, safeAction.actionType(), methodName, effectiveTargetNodeId, argsStr,
                     undoPayload, AgentAuditLog.Status.SUCCESS, AgentAuditLog.HitlStatus.NOT_REQUIRED, null);
             return result;
+        } catch (AgentExecutionCancelledException e) {
+            throw e;
         } catch (Exception e) {
             recordAudit(userId, turnContext, safeAction.actionType(), methodName, targetNodeId, argsStr,
                     null, AgentAuditLog.Status.FAILED, AgentAuditLog.HitlStatus.NOT_REQUIRED, e.getMessage());
@@ -126,6 +137,9 @@ public class GuardrailAspect {
     public Object interceptSensitiveAction(ProceedingJoinPoint joinPoint, SensitiveAction sensitiveAction) throws Throwable {
         UUID userId = userContextManager.getCurrentUserId();
         ChatTurnContext turnContext = userContextManager.getCurrentTurnContext();
+        if (turnContext != null) {
+            turnContext.throwIfCancelled();
+        }
 
         String methodName = joinPoint.getSignature().getName();
         Object[] rawArgs = joinPoint.getArgs();
@@ -195,6 +209,8 @@ public class GuardrailAspect {
             recordAudit(userId, turnContext, sensitiveAction.actionType(), methodName, targetNodeId, argsStr,
                     undoPayload, AgentAuditLog.Status.SUCCESS, hitlStatus, null);
             return result;
+        } catch (AgentExecutionCancelledException e) {
+            throw e;
         } catch (Exception e) {
             recordAudit(userId, turnContext, sensitiveAction.actionType(), methodName, targetNodeId, argsStr,
                     null, AgentAuditLog.Status.FAILED, hitlStatus, e.getMessage());

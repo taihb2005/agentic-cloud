@@ -40,6 +40,13 @@ public class SecurityConfig {
 
         configuration.setAllowedMethods(List.of("*"));
         configuration.setAllowedHeaders(List.of("*"));
+        configuration.setExposedHeaders(List.of(
+                "Content-Disposition",
+                "Content-Length",
+                "X-Zip-File-Count",
+                "X-Zip-Total-Bytes",
+                "X-Zip-Skipped-Count"
+        ));
 
         // Use the reactive UrlBasedCorsConfigurationSource
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

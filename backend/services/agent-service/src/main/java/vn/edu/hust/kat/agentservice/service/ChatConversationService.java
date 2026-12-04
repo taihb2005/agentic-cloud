@@ -33,13 +33,12 @@ import java.util.*;
 @Slf4j
 public class ChatConversationService {
 
-    private static final int MAX_AUTO_TITLE_LENGTH = 60;
-
     private final ChatConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
     private final AgentAuditLogRepository auditLogRepository;
     private final RedisChatMemoryStore redisChatMemoryStore;
     private final ChatBranchHydrationLoader hydrationLoader;
+    private final ChatTitleService chatTitleService;
 
     @Transactional
     public ConversationSummaryDto createConversation(UUID userId, String title) {
@@ -128,7 +127,7 @@ public class ChatConversationService {
         if (rawConversationId == null || rawConversationId.isBlank()) {
             conversation = ChatConversation.builder()
                     .userId(userId)
-                    .title(generateAutoTitle(rawUserMessage))
+                    .title(chatTitleService.generateAutoTitle(rawUserMessage))
                     .status(ChatConversation.Status.ACTIVE)
                     .currentTurnNumber(0)
                     .lastSequenceNumber(0)
@@ -142,7 +141,7 @@ public class ChatConversationService {
             }
             if (conversation.getTitle() == null || conversation.getTitle().isBlank()
                     || "New conversation".equals(conversation.getTitle())) {
-                conversation.setTitle(generateAutoTitle(rawUserMessage));
+                conversation.setTitle(chatTitleService.generateAutoTitle(rawUserMessage));
             }
             conversation = conversationRepository.save(conversation);
         }
@@ -239,6 +238,69 @@ public class ChatConversationService {
                 .filter(l -> l.getUndoStatus() == AgentAuditLog.UndoStatus.UNDOABLE)
                 .map(AuditActionSummaryDto::from)
                 .toList();
+    }
+
+    /**
+     * Persists a cleanly cancelled turn (USER message + cancelled AI notice) into PostgreSQL
+     * and rebuilds Redis STM from the active PostgreSQL branch so no partial/dangling tool calls remain.
+     */
+    @Transactional
+    public void recordCancelledTurn(ChatTurnContext turnContext, String rawUserMessage, String cancelReply) {
+        if (turnContext == null || turnContext.getConversationId() == null) {
+            return;
+        }
+        UUID userId = turnContext.getUserId();
+        UUID conversationId = turnContext.getConversationId();
+        UUID turnId = turnContext.getTurnId();
+
+        ChatConversation conversation = requireOwnedConversation(userId, conversationId);
+        String memoryId = buildMemoryId(userId, conversationId);
+
+        String safeUserMessage = rawUserMessage != null ? rawUserMessage : "";
+        String safeCancelReply = (cancelReply != null && !cancelReply.isBlank())
+                ? cancelReply
+                : "Đã hủy thực thi theo yêu cầu của bạn.";
+
+        ChatMessage parent = conversation.getActiveLeafMessage();
+        int seq = conversation.getLastSequenceNumber() != null ? conversation.getLastSequenceNumber() : 0;
+
+        seq++;
+        ChatMessage userMsgEntity = buildMessageEntity(
+                conversation,
+                userId,
+                turnId,
+                turnContext.getTurnNumber(),
+                seq,
+                parent,
+                UserMessage.from(safeUserMessage),
+                safeUserMessage
+        );
+        userMsgEntity = messageRepository.save(userMsgEntity);
+
+        seq++;
+        ChatMessage aiMsgEntity = buildMessageEntity(
+                conversation,
+                userId,
+                turnId,
+                turnContext.getTurnNumber(),
+                seq,
+                userMsgEntity,
+                AiMessage.from(safeCancelReply),
+                safeUserMessage
+        );
+        aiMsgEntity = messageRepository.save(aiMsgEntity);
+
+        conversation.setActiveLeafMessage(aiMsgEntity);
+        conversation.setCurrentTurnNumber(turnContext.getTurnNumber());
+        conversation.setLastSequenceNumber(seq);
+        conversation.setLastMessageAt(Instant.now());
+        conversationRepository.save(conversation);
+
+        List<ChatMessage> activeBranch = hydrationLoader.loadActiveBranchEntities(conversationId, aiMsgEntity.getId());
+        List<dev.langchain4j.data.message.ChatMessage> cleanStm = hydrationLoader.toLangChainMessages(activeBranch);
+        redisChatMemoryStore.evictAndReplace(memoryId, cleanStm);
+        log.info("Recorded cancelled turn {} for conversation {} and rebuilt clean Redis STM ({} messages)",
+                turnId, conversationId, cleanStm.size());
     }
 
     /**
@@ -374,17 +436,6 @@ public class ChatConversationService {
                 .toolName(toolName)
                 .status(ChatMessage.Status.ACTIVE)
                 .build();
-    }
-
-    private String generateAutoTitle(String rawUserMessage) {
-        if (rawUserMessage == null || rawUserMessage.isBlank()) {
-            return "Untilted";
-        }
-        String singleLine = rawUserMessage.trim().replaceAll("\\s+", " ");
-        if (singleLine.length() <= MAX_AUTO_TITLE_LENGTH) {
-            return singleLine;
-        }
-        return singleLine.substring(0, MAX_AUTO_TITLE_LENGTH - 3) + "...";
     }
 
     private UUID parseUuid(String raw, String fieldName) {

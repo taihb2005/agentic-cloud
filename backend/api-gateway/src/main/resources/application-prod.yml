@@ -1,0 +1,18 @@
+spring:
+  grpc:
+    client:
+      channel:
+        api-gateway:
+          target: "user-service:9091"
+
+server:
+  port: 8089
+
+jwt:
+  secret: ${JWT_SECRET}
+
+logging:
+  level:
+    root: INFO
+    vn.edu.hust.kat.apigateway: DEBUG
+    org.springframework.cloud.gateway: DEBUG

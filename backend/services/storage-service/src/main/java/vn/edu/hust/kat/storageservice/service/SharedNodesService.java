@@ -23,6 +23,7 @@ import vn.edu.hust.kat.storageservice.entity.FsUser;
 import vn.edu.hust.kat.storageservice.repository.FsNodeRepository;
 import vn.edu.hust.kat.storageservice.repository.FsNodeShareUserRepository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,7 +36,6 @@ public class SharedNodesService {
 
     private final FsNodeRepository fsNodeRepository;
     private final FsNodeShareUserRepository fsNodeShareUserRepository;
-    private final PublicShareTokenService publicShareTokenService;
 
     /**
      * Danh sách File/Folder Được Chia Sẻ với Tôi (GET /storage-service/nodes/shared-with-me)
@@ -48,8 +48,7 @@ public class SharedNodesService {
             String name,
             int page,
             int size,
-            String sort,
-            String shareAccessToken
+            String sort
     ) {
         if (userId == null) {
             throw new AccessDeniedException("Người dùng chưa được xác thực");
@@ -95,17 +94,13 @@ public class SharedNodesService {
         List<SharedWithMeNodeResponse> content = shareUsersPage.getContent().stream().map(su -> {
             FsNode node = su.getNode();
             FsShare share = node.getShare();
-            boolean isPasswordProtected = share != null && Boolean.TRUE.equals(share.getIsPasswordProtected());
-
-            boolean isUnlocked = !isPasswordProtected;
-            if (isPasswordProtected && shareAccessToken != null && !shareAccessToken.isBlank()) {
-                isUnlocked = publicShareTokenService.isNodeUnlockedByUserToken(shareAccessToken, userId, node, node.getId(), fsNodeRepository);
-            }
 
             FsUser ownerUser = node.getUser();
             String ownerUsername = null;
             if (ownerUser != null && ownerUser.getStoragePrefix() != null) {
-                ownerUsername = ownerUser.getStoragePrefix().replaceFirst("^users/", "").replaceFirst("/$", "");
+                ownerUsername = ownerUser.getStoragePrefix()
+                        .replaceFirst("^users/", "")
+                        .replaceFirst("/$", "");
             }
 
             NodeOwnerResponse owner = NodeOwnerResponse.builder()
@@ -125,8 +120,8 @@ public class SharedNodesService {
                     .mimeType(node.getMimeType())
                     .sizeBytes(node.getSizeBytes() != null ? node.getSizeBytes() : 0L)
                     .permission(permStr)
-                    .isPasswordProtected(isPasswordProtected)
-                    .isUnlocked(isUnlocked)
+                    .shareToken(share != null ? share.getShareToken() : null)
+                    .sharedUrl(share != null ? share.getSharedUrl() : null)
                     .owner(owner)
                     .sharedAt(su.getCreatedAt())
                     .build();
@@ -146,7 +141,7 @@ public class SharedNodesService {
      * Kiểm tra Quyền Hiệu dụng trên một Node (GET /storage-service/nodes/{id}/access)
      */
     @Transactional(readOnly = true)
-    public EffectiveAccessResponse checkEffectiveAccess(UUID userId, Long nodeId, String shareAccessToken) {
+    public EffectiveAccessResponse checkEffectiveAccess(UUID userId, Long nodeId) {
         if (userId == null) {
             throw new AccessDeniedException("Người dùng chưa được xác thực");
         }
@@ -164,7 +159,6 @@ public class SharedNodesService {
         boolean isOwner = node.getUser() != null && userId.equals(node.getUser().getId());
 
         if (isOwner) {
-            boolean isPasswordProtected = node.getShare() != null && Boolean.TRUE.equals(node.getShare().getIsPasswordProtected());
             return EffectiveAccessResponse.builder()
                     .nodeId(node.getId())
                     .nodeName(node.getName())
@@ -173,99 +167,92 @@ public class SharedNodesService {
                     .isInherited(false)
                     .inheritedFromNodeId(null)
                     .inheritedFromNodeName(null)
-                    .isPasswordProtected(isPasswordProtected)
-                    .isUnlocked(true)
                     .canView(true)
                     .canEdit(true)
                     .build();
         }
 
-        // 1. Direct share
-        Optional<FsNodeShareUser> directShareOpt = fsNodeShareUserRepository.findByNodeIdAndUserId(nodeId, userId);
-        if (directShareOpt.isPresent()) {
-            FsNodeShareUser directShare = directShareOpt.get();
-            String perm = (directShare.getPermission() != null && directShare.getPermission().getCode() != null)
-                    ? directShare.getPermission().getCode().name()
-                    : "VIEW";
+        // Duyệt từ chính node lên các tổ tiên gần nhất theo ranh giới cấu hình share chủ động
+        FsNode cur = node;
+        boolean inherited = false;
 
-            boolean isPasswordProtected = node.getShare() != null && Boolean.TRUE.equals(node.getShare().getIsPasswordProtected());
-            boolean isUnlocked = !isPasswordProtected;
-            if (isPasswordProtected && shareAccessToken != null && !shareAccessToken.isBlank()) {
-                isUnlocked = publicShareTokenService.isNodeUnlockedByUserToken(shareAccessToken, userId, node, node.getId(), fsNodeRepository);
-            }
-
-            boolean canView = isUnlocked && ("VIEW".equals(perm) || "EDIT".equals(perm));
-            boolean canEdit = isUnlocked && "EDIT".equals(perm);
-
-            return EffectiveAccessResponse.builder()
-                    .nodeId(node.getId())
-                    .nodeName(node.getName())
-                    .isOwner(false)
-                    .effectivePermission(perm)
-                    .isInherited(false)
-                    .inheritedFromNodeId(null)
-                    .inheritedFromNodeName(null)
-                    .isPasswordProtected(isPasswordProtected)
-                    .isUnlocked(isUnlocked)
-                    .canView(canView)
-                    .canEdit(canEdit)
-                    .build();
-        }
-
-        // 2. Inherited share from ancestor
-        FsNode ancestor = node.getParent();
-        FsNode sharedAncestor = null;
-        FsNodeShareUser ancestorShare = null;
-        boolean anyPasswordProtected = (node.getShare() != null && Boolean.TRUE.equals(node.getShare().getIsPasswordProtected()));
-        Long passwordNodeId = anyPasswordProtected ? node.getId() : null;
-
-        while (ancestor != null) {
-            if (ancestor.getShare() != null && Boolean.TRUE.equals(ancestor.getShare().getIsPasswordProtected())) {
-                anyPasswordProtected = true;
-                if (passwordNodeId == null) {
-                    passwordNodeId = ancestor.getId();
+        while (cur != null) {
+            FsShare curShare = cur.getShare();
+            if (curShare != null && curShare.isExplicitMode()) {
+                if (curShare.getShareMode() == FsShare.ShareMode.PUBLIC
+                        || curShare.getShareMode() == FsShare.ShareMode.PUBLIC_LINK) {
+                    if (curShare.getStatus() != FsShare.ShareStatus.ACTIVE || isShareRevokedOrExpired(curShare)) {
+                        throw new AccessDeniedException("Quyền chia sẻ đã hết hạn hoặc bị thu hồi");
+                    }
+                    if (!Boolean.TRUE.equals(curShare.getIsPublic())) {
+                        throw new AccessDeniedException("PERMISSION_DENIED: Bạn không có quyền truy cập tệp hoặc thư mục này");
+                    }
+                    String perm = (curShare.getPermission() != null && curShare.getPermission().getCode() != null)
+                            ? curShare.getPermission().getCode().name()
+                            : "VIEW";
+                    return buildEffectiveAccessResponse(node, perm, inherited, cur);
                 }
-            }
 
-            if (sharedAncestor == null) {
-                Optional<FsNodeShareUser> shareOpt = fsNodeShareUserRepository.findByNodeIdAndUserId(ancestor.getId(), userId);
-                if (shareOpt.isPresent()) {
-                    sharedAncestor = ancestor;
-                    ancestorShare = shareOpt.get();
+                // USER_GROUP / GROUP explicit share: đóng vai trò ranh giới phân quyền
+                Optional<FsNodeShareUser> groupShareOpt = fsNodeShareUserRepository.findByNodeIdAndUserId(cur.getId(), userId);
+                if (groupShareOpt.isEmpty()) {
+                    throw new AccessDeniedException("PERMISSION_DENIED: Bạn không có quyền truy cập tệp hoặc thư mục này");
                 }
+                if (isShareRevokedOrExpired(curShare)) {
+                    throw new AccessDeniedException("Quyền chia sẻ đã hết hạn hoặc bị thu hồi");
+                }
+                FsNodeShareUser groupShare = groupShareOpt.get();
+                String perm = (groupShare.getPermission() != null && groupShare.getPermission().getCode() != null)
+                        ? groupShare.getPermission().getCode().name()
+                        : "VIEW";
+                return buildEffectiveAccessResponse(node, perm, inherited, cur);
             }
-            ancestor = ancestor.getParent();
+
+            Optional<FsNodeShareUser> legacyShareOpt = fsNodeShareUserRepository.findByNodeIdAndUserId(cur.getId(), userId);
+            if (legacyShareOpt.isPresent()) {
+                if (curShare != null && isShareRevokedOrExpired(curShare)) {
+                    throw new AccessDeniedException("Quyền chia sẻ đã hết hạn hoặc bị thu hồi");
+                }
+                FsNodeShareUser userShare = legacyShareOpt.get();
+                String perm = (userShare.getPermission() != null && userShare.getPermission().getCode() != null)
+                        ? userShare.getPermission().getCode().name()
+                        : "VIEW";
+                return buildEffectiveAccessResponse(node, perm, inherited, cur);
+            }
+
+            cur = cur.getParent();
+            inherited = true;
         }
 
-        if (sharedAncestor == null) {
-            throw new AccessDeniedException("PERMISSION_DENIED: Bạn không có quyền truy cập tệp hoặc thư mục này");
-        }
+        throw new AccessDeniedException("PERMISSION_DENIED: Bạn không có quyền truy cập tệp hoặc thư mục này");
+    }
 
-        String perm = (ancestorShare.getPermission() != null && ancestorShare.getPermission().getCode() != null)
-                ? ancestorShare.getPermission().getCode().name()
-                : "VIEW";
-
-        boolean isUnlocked = !anyPasswordProtected;
-        if (anyPasswordProtected && shareAccessToken != null && !shareAccessToken.isBlank()) {
-            isUnlocked = publicShareTokenService.isNodeUnlockedByUserToken(shareAccessToken, userId, node, passwordNodeId, fsNodeRepository);
-        }
-
-        boolean canView = isUnlocked && ("VIEW".equals(perm) || "EDIT".equals(perm));
-        boolean canEdit = isUnlocked && "EDIT".equals(perm);
-
+    private EffectiveAccessResponse buildEffectiveAccessResponse(
+            FsNode targetNode,
+            String perm,
+            boolean inherited,
+            FsNode sourceNode
+    ) {
+        boolean canView = "VIEW".equals(perm) || "EDIT".equals(perm);
+        boolean canEdit = "EDIT".equals(perm);
         return EffectiveAccessResponse.builder()
-                .nodeId(node.getId())
-                .nodeName(node.getName())
+                .nodeId(targetNode.getId())
+                .nodeName(targetNode.getName())
                 .isOwner(false)
                 .effectivePermission(perm)
-                .isInherited(true)
-                .inheritedFromNodeId(sharedAncestor.getId())
-                .inheritedFromNodeName(sharedAncestor.getName())
-                .isPasswordProtected(anyPasswordProtected)
-                .isUnlocked(isUnlocked)
+                .isInherited(inherited)
+                .inheritedFromNodeId(inherited ? sourceNode.getId() : null)
+                .inheritedFromNodeName(inherited ? sourceNode.getName() : null)
                 .canView(canView)
                 .canEdit(canEdit)
                 .build();
+    }
+
+    private boolean isShareRevokedOrExpired(FsShare share) {
+        if (share.getStatus() == FsShare.ShareStatus.REVOKED || share.getStatus() == FsShare.ShareStatus.EXPIRED) {
+            return true;
+        }
+        return share.getExpiresAt() != null && LocalDateTime.now().isAfter(share.getExpiresAt());
     }
 
     private Sort parseSort(String sort) {

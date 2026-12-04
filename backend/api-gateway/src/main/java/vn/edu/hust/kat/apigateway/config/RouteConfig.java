@@ -6,6 +6,7 @@ import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.edu.hust.kat.apigateway.filter.AuthFilter;
+import vn.edu.hust.kat.apigateway.filter.OptionalAuthFilter;
 import vn.edu.hust.kat.apigateway.grpc.ApiGatewayClient;
 import vn.edu.hust.kat.apigateway.util.JwtUtil;
 
@@ -26,8 +27,11 @@ public class RouteConfig {
             "/api/v1/user-service/**"
     };
 
+    private static final String[] STORAGE_SHARE_LINK_ENDPOINTS = {
+            "/api/v1/storage-service/shares/**"
+    };
+
     private static final String[] STORAGE_PUBLIC_ENDPOINTS = {
-            "/api/v1/storage-service/shares/public/**",
             "/api/v1/storage-service/swagger-ui.html",
             "/api/v1/storage-service/swagger-ui/**",
             "/api/v1/storage-service/v3/api-docs/**"
@@ -80,6 +84,16 @@ public class RouteConfig {
                         .uri("http://storage-service:8082"))
 
                 // =========================
+                // Storage Service - Share Links (Optional Auth)
+                // =========================
+                .route("storage-share-links", r -> r
+                        .path(STORAGE_SHARE_LINK_ENDPOINTS)
+                        .filters(f -> f
+                                .filter(optionalAuthFilter())
+                                .stripPrefix(2))
+                        .uri("http://storage-service:8082"))
+
+                // =========================
                 // Storage Service - Authenticated
                 // =========================
                 .route("storage-authenticated", r -> r
@@ -113,5 +127,10 @@ public class RouteConfig {
     @Bean
     public AuthFilter authFilter() {
         return new AuthFilter(jwtUtil, apiGatewayClient);
+    }
+
+    @Bean
+    public OptionalAuthFilter optionalAuthFilter() {
+        return new OptionalAuthFilter(jwtUtil, apiGatewayClient);
     }
 }

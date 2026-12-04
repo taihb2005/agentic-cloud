@@ -92,8 +92,8 @@ class SharedNodesControllerTest {
                 .mimeType(null)
                 .sizeBytes(0L)
                 .permission("VIEW")
-                .isPasswordProtected(true)
-                .isUnlocked(false)
+                .shareToken("tok_folder_5")
+                .sharedUrl("http://localhost:5000/?share=tok_folder_5")
                 .owner(owner)
                 .sharedAt(LocalDateTime.now())
                 .build();
@@ -105,8 +105,8 @@ class SharedNodesControllerTest {
                 .mimeType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
                 .sizeBytes(524288L)
                 .permission("EDIT")
-                .isPasswordProtected(false)
-                .isUnlocked(true)
+                .shareToken("tok_file_14")
+                .sharedUrl("http://localhost:5000/?share=tok_file_14")
                 .owner(owner)
                 .sharedAt(LocalDateTime.now())
                 .build();
@@ -120,7 +120,7 @@ class SharedNodesControllerTest {
                 .last(true)
                 .build();
 
-        when(sharedNodesService.getSharedWithMe(eq(callerUserId), isNull(), isNull(), isNull(), eq(0), eq(20), eq("shared_at,desc"), isNull()))
+        when(sharedNodesService.getSharedWithMe(eq(callerUserId), isNull(), isNull(), isNull(), eq(0), eq(20), eq("shared_at,desc")))
                 .thenReturn(pagedResponse);
 
         mockMvc.perform(get("/storage-service/nodes/shared-with-me")
@@ -133,11 +133,10 @@ class SharedNodesControllerTest {
                 .andExpect(jsonPath("$.data.content[0].node_id").value(5))
                 .andExpect(jsonPath("$.data.content[0].name").value("Tai-lieu-du-an-2026"))
                 .andExpect(jsonPath("$.data.content[0].is_folder").value(true))
-                .andExpect(jsonPath("$.data.content[0].is_password_protected").value(true))
-                .andExpect(jsonPath("$.data.content[0].is_unlocked").value(false))
+                .andExpect(jsonPath("$.data.content[0].share_token").value("tok_folder_5"))
                 .andExpect(jsonPath("$.data.content[1].node_id").value(14))
                 .andExpect(jsonPath("$.data.content[1].name").value("Thiet-ke-kien-truc.docx"))
-                .andExpect(jsonPath("$.data.content[1].is_unlocked").value(true));
+                .andExpect(jsonPath("$.data.content[1].share_token").value("tok_file_14"));
     }
 
     @Test
@@ -152,17 +151,14 @@ class SharedNodesControllerTest {
                 .isInherited(true)
                 .inheritedFromNodeId(5L)
                 .inheritedFromNodeName("Tai-lieu-du-an-2026")
-                .isPasswordProtected(true)
-                .isUnlocked(true)
                 .canView(true)
                 .canEdit(false)
                 .build();
 
-        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId), any()))
+        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId)))
                 .thenReturn(response);
 
         mockMvc.perform(get("/storage-service/nodes/{id}/access", targetNodeId)
-                        .header("X-Share-Access-Token", "valid_token")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
@@ -174,8 +170,6 @@ class SharedNodesControllerTest {
                 .andExpect(jsonPath("$.data.is_inherited").value(true))
                 .andExpect(jsonPath("$.data.inherited_from_node_id").value(5))
                 .andExpect(jsonPath("$.data.inherited_from_node_name").value("Tai-lieu-du-an-2026"))
-                .andExpect(jsonPath("$.data.is_password_protected").value(true))
-                .andExpect(jsonPath("$.data.is_unlocked").value(true))
                 .andExpect(jsonPath("$.data.can_view").value(true))
                 .andExpect(jsonPath("$.data.can_edit").value(false));
     }
@@ -184,7 +178,7 @@ class SharedNodesControllerTest {
     @DisplayName("GET /storage-service/nodes/{id}/access - Không có quyền trả về 403")
     void testCheckEffectiveAccess_PermissionDenied() throws Exception {
         Long targetNodeId = 99L;
-        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId), any()))
+        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId)))
                 .thenThrow(new AccessDeniedException("PERMISSION_DENIED: Bạn không có quyền truy cập tệp hoặc thư mục này"));
 
         mockMvc.perform(get("/storage-service/nodes/{id}/access", targetNodeId)
@@ -197,7 +191,7 @@ class SharedNodesControllerTest {
     @DisplayName("GET /storage-service/nodes/{id}/access - Node không tồn tại trả về 404")
     void testCheckEffectiveAccess_NotFound() throws Exception {
         Long targetNodeId = 999L;
-        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId), any()))
+        when(sharedNodesService.checkEffectiveAccess(eq(callerUserId), eq(targetNodeId)))
                 .thenThrow(new ResourceNotFoundException("Không tìm thấy tệp hoặc thư mục với ID: " + targetNodeId));
 
         mockMvc.perform(get("/storage-service/nodes/{id}/access", targetNodeId)

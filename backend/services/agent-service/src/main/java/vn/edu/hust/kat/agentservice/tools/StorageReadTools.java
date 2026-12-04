@@ -62,6 +62,7 @@ public class StorageReadTools implements ITools {
         var items = response.getNodesList().stream()
                 .map(node -> Map.of(
                         "id", node.getId(),
+                        "link", "/n/" + node.getId(),
                         "parentId", node.getParentId(),
                         "name", node.getName(),
                         "isFolder", node.getIsFolder(),

@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.langchain4j)
     implementation(libs.langchain4j.open.ai)
     implementation(libs.langchain4j.pgvector)
+    implementation(libs.langchain4j.skills)
     implementation(libs.gson)
 
     // ============================================================

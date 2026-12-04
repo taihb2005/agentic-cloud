@@ -47,6 +47,7 @@ export type BulkDownloadJob = {
 	updatedAt: string
 	url?: string
 	expiresAt?: string
+	fileName?: string
 	warning?: 'client_zip_size'
 	error?: string
 }
@@ -204,9 +205,14 @@ export class TransferManager {
 			return
 		}
 
-		revokeDownloadUrl(download.url)
+		const urlToRevoke = download.url
 		this.downloads.delete(id)
 		this.persistAndNotify()
+		if (urlToRevoke?.startsWith('blob:')) {
+			setTimeout(() => revokeDownloadUrl(urlToRevoke), 1000)
+		} else {
+			revokeDownloadUrl(urlToRevoke)
+		}
 	}
 
 	hasActiveTransfers(): boolean {
@@ -347,6 +353,7 @@ export class TransferManager {
 				job.status = 'ready'
 				job.url = result.url
 				job.expiresAt = result.expiresAt
+				job.fileName = result.fileName
 			} else if (!allowClientZipFallback) {
 				throw new Error('Client-side ZIP fallback is disabled.')
 			} else if (selectedBytes > warnZipSizeBytes) {
@@ -616,6 +623,9 @@ export class TransferManager {
 				this.uploads.set(restored.id, restored)
 			}
 			for (const download of parsed.downloads ?? []) {
+				if (download.url?.startsWith('blob:')) {
+					continue
+				}
 				const restored = restorePersistedDownload(download)
 				this.downloads.set(restored.id, restored)
 			}
@@ -785,6 +795,7 @@ function toPersistedDownload(download: InternalBulkDownloadJob): BulkDownloadJob
 		updatedAt: download.updatedAt,
 		url: download.url,
 		expiresAt: download.expiresAt,
+		fileName: download.fileName,
 		warning: download.warning,
 		error: download.error
 	}

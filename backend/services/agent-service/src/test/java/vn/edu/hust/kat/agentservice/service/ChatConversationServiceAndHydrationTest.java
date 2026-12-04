@@ -72,7 +72,8 @@ class ChatConversationServiceAndHydrationTest {
                 messageRepository,
                 auditLogRepository,
                 redisChatMemoryStore,
-                hydrationLoader
+                hydrationLoader,
+                new ChatTitleService()
         );
     }
 

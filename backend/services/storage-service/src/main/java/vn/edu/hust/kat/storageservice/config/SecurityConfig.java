@@ -11,8 +11,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -51,8 +49,8 @@ public class SecurityConfig {
 
     private static final String[] PERMIT_ALL_ENDPOINTS = {
             String.format(ENDPOINT_PATTERN + "/users", appName, "storage"),
-            "/storage-service/shares/public/**",
-            "/shares/public/**",
+            "/storage-service/shares/**",
+            "/shares/**",
             "/actuator/**",
             "/v3/api-docs/**",
             "/swagger-ui/**",
@@ -71,11 +69,6 @@ public class SecurityConfig {
                 )
                 .addFilterBefore(gatewayAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
     }
 
     @Bean

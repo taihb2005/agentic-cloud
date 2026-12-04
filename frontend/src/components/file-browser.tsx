@@ -49,7 +49,7 @@ import { FileBrowserAdapterError, FileBrowserBulkActionError } from '../core/typ
 import type { FileBrowserAdapter, FileNode } from '../core/types'
 import { collectUploadCandidatesFromDataTransfer, getFileBrowserUploadCandidates } from '../core/upload-drop'
 import type { FileBrowserUploadCandidate } from '../core/upload-drop'
-import { useTransferSnapshot, useTransfers } from '../transfers/file-browser-provider'
+import { completePreparedDownload, useTransferSnapshot, useTransfers } from '../transfers/file-browser-provider'
 import type { UploadTransferGroup } from '../transfers/transfer-manager'
 import { FileView } from './file-view'
 import {
@@ -80,6 +80,9 @@ export type FileBrowserProps<TMetadata = unknown> = {
 	onSearchQueryChange?: (query: string) => void
 	density?: FileBrowserDensity
 	readOnly?: boolean
+	allowUpload?: boolean
+	allowCreateFolder?: boolean
+	refreshToken?: number | string
 	uploadPolicy?: FileBrowserUploadPolicy
 	uploadConflictResolutions?: readonly FileBrowserUploadConflictResolution[]
 	allowClientZipFallback?: boolean
@@ -94,6 +97,12 @@ export type FileBrowserProps<TMetadata = unknown> = {
 	previewers?: readonly FileBrowserPreviewer<TMetadata>[]
 	/** In-place editors, first match wins. Defaults to `defaultFileBrowserEditors`; `[]` disables editing. */
 	editors?: readonly FileBrowserEditor<TMetadata>[]
+	/** Programmatically opens a file preview once matching `path` is loaded in the current directory. */
+	requestedOpenFile?: { path: string; nonce: number } | null
+	/** Called when the inline file preview/editor opens or closes. */
+	onOpenFileChange?: (item: FileNode<TMetadata> | null) => void
+	/** Customizes the text copied to clipboard by "Sao chép đường dẫn". */
+	getCopyPathText?: (items: FileNode<TMetadata>[]) => string
 }
 
 export type FileBrowserUploadPolicy = {
@@ -147,7 +156,6 @@ type MoveDestination = {
 type MoveDestinationStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 const FILE_BROWSER_DRAG_MIME = 'application/x.react-file-browser.paths'
-const SELECTED_ITEM_DOUBLE_CLICK_WINDOW_MS = 220
 const ACTION_NOTICE_DURATION_MS = 5000
 const CONTROL_MOTION =
 	'transition-[background-color,border-color,color,box-shadow,opacity] duration-150 ease-out motion-reduce:transition-none'
@@ -220,6 +228,9 @@ export function FileBrowser<TMetadata = unknown>({
 	onSearchQueryChange,
 	density = 'comfortable',
 	readOnly = false,
+	allowUpload = true,
+	allowCreateFolder = true,
+	refreshToken,
 	uploadPolicy,
 	uploadConflictResolutions,
 	allowClientZipFallback = true,
@@ -227,7 +238,10 @@ export function FileBrowser<TMetadata = unknown>({
 	warnZipSizeBytes,
 	isItemReadOnly,
 	previewers = defaultFileBrowserPreviewers,
-	editors = defaultFileBrowserEditors
+	editors = defaultFileBrowserEditors,
+	requestedOpenFile,
+	onOpenFileChange,
+	getCopyPathText
 }: FileBrowserProps<TMetadata>) {
 	const browser = useFileBrowser<TMetadata>({
 		adapter,
@@ -237,7 +251,8 @@ export function FileBrowser<TMetadata = unknown>({
 		searchQuery,
 		initialSearchQuery,
 		initialView,
-		onSearchQueryChange
+		onSearchQueryChange,
+		refreshToken
 	})
 	const transfers = useTransfers()
 	const transferSnapshot = useTransferSnapshot()
@@ -250,8 +265,8 @@ export function FileBrowser<TMetadata = unknown>({
 	const [inlineRenameItem, setInlineRenameItem] = useState<FileNode<TMetadata> | null>(null)
 	const [inlineRenameValue, setInlineRenameValue] = useState('')
 	const [inlineRenameError, setInlineRenameError] = useState<string | null>(null)
-	const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
-	const [moveDialogOpen, setMoveDialogOpen] = useState(false)
+	const [deleteTargetItems, setDeleteTargetItems] = useState<FileNode<TMetadata>[] | null>(null)
+	const [moveTargetPaths, setMoveTargetPaths] = useState<string[] | null>(null)
 	const [bulkFailure, setBulkFailure] = useState<FileBrowserBulkActionError | null>(null)
 	const [moveDestination, setMoveDestination] = useState(path ?? initialPath)
 	const [moveDestinations, setMoveDestinations] = useState<MoveDestination[]>([])
@@ -267,12 +282,32 @@ export function FileBrowser<TMetadata = unknown>({
 	const [lastFocusedItemPath, setLastFocusedItemPath] = useState<string | null>(null)
 	const [openFile, setOpenFile] = useState<{ item: FileNode<TMetadata>; mode: 'preview' | 'edit' } | null>(null)
 	const fileOpen = openFile !== null
+	const lastHandledOpenNonceRef = useRef<number | null>(null)
+	const didMountOpenFileRef = useRef(false)
+	useEffect(() => {
+		if (!didMountOpenFileRef.current) {
+			didMountOpenFileRef.current = true
+			return
+		}
+		onOpenFileChange?.(openFile?.item ?? null)
+	}, [openFile, onOpenFileChange])
+	useEffect(() => {
+		if (!requestedOpenFile) return
+		if (lastHandledOpenNonceRef.current === requestedOpenFile.nonce) return
+		const targetItem = browser.items.find((item) => item.path === requestedOpenFile.path)
+		if (!targetItem) return
+		lastHandledOpenNonceRef.current = requestedOpenFile.nonce
+		if (targetItem.kind === 'file') {
+			browser.selectOnly(targetItem.path)
+			setOpenFile({ item: targetItem, mode: 'preview' })
+		}
+	}, [requestedOpenFile, browser.items, browser.selectOnly])
 	const rootRef = useRef<HTMLElement | null>(null)
 	const { isNarrow, hasSidebar } = useBrowserLayout(rootRef)
 	const [mobileSelectionPath, setMobileSelectionPath] = useState<string | null>(null)
 	const [toolbarOpen, setToolbarOpen] = useState(false)
 	const [selectionActionsOpen, setSelectionActionsOpen] = useState(false)
-	const mobileSelection = isNarrow && mobileSelectionPath === browser.currentPath
+	const mobileSelection = isNarrow && (mobileSelectionPath === browser.currentPath || browser.selectedPaths.length > 0)
 	useEffect(() => {
 		setMobileSelectionPath(null)
 		setSelectionActionsOpen(false)
@@ -280,12 +315,6 @@ export function FileBrowser<TMetadata = unknown>({
 	}, [browser.currentPath, isNarrow])
 	const uploadInputRef = useRef<HTMLInputElement | null>(null)
 	const draggedItemPathsRef = useRef<string[]>([])
-	const pendingSelectedItemUnselectRef = useRef<{
-		path: string
-		timeoutId: ReturnType<typeof setTimeout>
-	} | null>(null)
-	const lastItemClickRef = useRef<{ path: string; timeMs: number } | null>(null)
-	const doubleClickOpenPathRef = useRef<string | null>(null)
 	const refreshedUploadIdsRef = useRef<Set<string>>(new Set())
 	const selected = browser.selectedItems.at(0) ?? null
 	const allowedUploadConflictResolutions = useMemo(
@@ -307,6 +336,18 @@ export function FileBrowser<TMetadata = unknown>({
 		[isItemReadOnly, readOnly]
 	)
 	const selectionWritable = !readOnly && !browser.selectedItems.some(isLocked)
+	const canUpload = !readOnly && allowUpload
+	const canCreateFolder = !readOnly && allowCreateFolder && browser.capabilities.createFolder
+	const contextMenuTargetItems =
+		contextMenu?.target === 'item'
+			? browser.selectedPaths.includes(contextMenu.item.path)
+				? browser.selectedItems
+				: [contextMenu.item]
+			: browser.selectedItems
+	const contextMenuTargetPaths = contextMenuTargetItems.map((item) => item.path)
+	const contextMenuCanDownload = canDownloadItems(contextMenuTargetItems, supportsBulkDownload)
+	const contextMenuWritable =
+		!readOnly && contextMenuTargetItems.length > 0 && contextMenuTargetItems.every((item) => !isLocked(item))
 	const activeItemPath = getActiveItemPath(browser.filteredItems, [
 		browser.focusedPath,
 		lastFocusedItemPath,
@@ -329,92 +370,27 @@ export function FileBrowser<TMetadata = unknown>({
 	const openPreview = useCallback((item: FileNode<TMetadata>) => {
 		setOpenFile({ item, mode: 'preview' })
 	}, [])
-	const cancelPendingSelectedItemUnselect = useCallback(() => {
-		if (!pendingSelectedItemUnselectRef.current) {
-			return
-		}
-
-		clearTimeout(pendingSelectedItemUnselectRef.current.timeoutId)
-		pendingSelectedItemUnselectRef.current = null
-	}, [])
-	const scheduleSelectedItemUnselect = useCallback(
-		(path: string) => {
-			cancelPendingSelectedItemUnselect()
-			pendingSelectedItemUnselectRef.current = {
-				path,
-				timeoutId: setTimeout(() => {
-					if (pendingSelectedItemUnselectRef.current?.path !== path) {
-						return
-					}
-
-					pendingSelectedItemUnselectRef.current = null
-					browser.clearSelection()
-				}, SELECTED_ITEM_DOUBLE_CLICK_WINDOW_MS)
-			}
-		},
-		[browser, cancelPendingSelectedItemUnselect]
-	)
 	const selectItemWithEvent = useCallback(
-		(path: string, event: MouseEvent | KeyboardEvent) => {
+		(path: string) => {
+			setLastFocusedItemPath(path)
 			if (isNarrow) {
-				if (mobileSelection) {
-					browser.toggleSelection(path)
-				} else {
-					const item = browser.filteredItems.find((candidate) => candidate.path === path)
-					if (item?.kind === 'folder') void browser.open(item)
-					else if (item) openPreview(item)
-				}
-				return
+				const item = browser.filteredItems.find((candidate) => candidate.path === path)
+				if (item?.kind === 'folder') void browser.open(item)
+				else if (item) openPreview(item)
 			}
-			const clickedAt = Date.now()
-			const previousClick = lastItemClickRef.current
-			const isFastRepeatClick =
-				previousClick?.path === path && clickedAt - previousClick.timeMs <= SELECTED_ITEM_DOUBLE_CLICK_WINDOW_MS
-
-			if ('detail' in event && event.detail > 1) {
-				if (isFastRepeatClick) {
-					cancelPendingSelectedItemUnselect()
-					doubleClickOpenPathRef.current = path
-				}
-				lastItemClickRef.current = { path, timeMs: clickedAt }
-				return
-			}
-
-			doubleClickOpenPathRef.current = null
-			lastItemClickRef.current = { path, timeMs: clickedAt }
-			selectWithEvent(browser, path, event, {
-				cancelPendingSelectedItemUnselect,
-				scheduleSelectedItemUnselect
-			})
 		},
-		[browser, cancelPendingSelectedItemUnselect, isNarrow, mobileSelection, openPreview, scheduleSelectedItemUnselect]
+		[browser, isNarrow, openPreview]
 	)
 	const openItemFromDoubleClick = useCallback(
 		(item: FileNode<TMetadata>) => {
 			if (isNarrow) return
-			if (doubleClickOpenPathRef.current !== item.path) {
-				return
-			}
-
-			doubleClickOpenPathRef.current = null
-			cancelPendingSelectedItemUnselect()
 			if (item.kind === 'folder') {
 				void browser.open(item)
 			} else {
 				openPreview(item)
 			}
 		},
-		[browser, cancelPendingSelectedItemUnselect, isNarrow, openPreview]
-	)
-	useEffect(
-		() => () => {
-			cancelPendingSelectedItemUnselect()
-		},
-		[cancelPendingSelectedItemUnselect]
-	)
-	const totalSelectedBytes = useMemo(
-		() => browser.selectedItems.reduce((total, item) => total + (item.size ?? 0), 0),
-		[browser.selectedItems]
+		[browser, isNarrow, openPreview]
 	)
 	const moveKeyboardSelection = useCallback(
 		(key: string, extendSelection: boolean) => {
@@ -458,13 +434,33 @@ export function FileBrowser<TMetadata = unknown>({
 		},
 		[browser]
 	)
-	const copyItemPaths = useCallback(async (paths: string[]) => {
-		if (paths.length === 0) {
-			return
-		}
-		await navigator.clipboard.writeText(paths.join(', '))
-		setActionNotice(paths.length === 1 ? 'Đã sao chép đường dẫn' : `Đã sao chép ${paths.length} đường dẫn`)
-	}, [])
+	const copyItemPaths = useCallback(
+		async (items: FileNode<TMetadata>[]) => {
+			if (items.length === 0) {
+				return
+			}
+			const text = getCopyPathText ? getCopyPathText(items) : items.map((item) => item.path).join(', ')
+			try {
+				if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+					await navigator.clipboard.writeText(text)
+				} else if (typeof document !== 'undefined') {
+					const textarea = document.createElement('textarea')
+					textarea.value = text
+					textarea.setAttribute('readonly', '')
+					textarea.style.position = 'fixed'
+					textarea.style.opacity = '0'
+					document.body.appendChild(textarea)
+					textarea.select()
+					document.execCommand('copy')
+					document.body.removeChild(textarea)
+				}
+				setActionNotice(items.length === 1 ? 'Đã sao chép đường dẫn' : `Đã sao chép ${items.length} đường dẫn`)
+			} catch {
+				setActionNotice('Không thể sao chép đường dẫn vào bộ nhớ tạm')
+			}
+		},
+		[getCopyPathText]
+	)
 	const pasteClipboardInto = useCallback(
 		async (toDir: string) => {
 			const pastedCount = browser.clipboard?.paths.length ?? 0
@@ -496,8 +492,8 @@ export function FileBrowser<TMetadata = unknown>({
 				setRenameItem(null)
 				setRenameError(null)
 				setNewFolderError(null)
-				setDeleteConfirmOpen(false)
-				setMoveDialogOpen(false)
+				setDeleteTargetItems(null)
+				setMoveTargetPaths(null)
 				setBulkFailure(null)
 				setContextMenu(null)
 				setUploadConflictQueue(null)
@@ -551,10 +547,10 @@ export function FileBrowser<TMetadata = unknown>({
 			if (
 				selectionWritable &&
 				(event.key === 'Delete' || event.key === 'Backspace') &&
-				browser.selectedPaths.length > 0
+				browser.selectedItems.length > 0
 			) {
 				event.preventDefault()
-				setDeleteConfirmOpen(true)
+				setDeleteTargetItems(browser.selectedItems)
 				return
 			}
 			if ((event.metaKey || event.ctrlKey) && !readOnly) {
@@ -654,7 +650,7 @@ export function FileBrowser<TMetadata = unknown>({
 	}, [browser, transferSnapshot.uploads])
 
 	useEffect(() => {
-		if (!moveDialogOpen) {
+		if (!moveTargetPaths || moveTargetPaths.length === 0) {
 			return
 		}
 
@@ -667,7 +663,7 @@ export function FileBrowser<TMetadata = unknown>({
 				}
 				setMoveDestinationStatus('loading')
 				setMoveDestinationError(null)
-				return collectMoveDestinations(adapter, browser.selectedPaths)
+				return collectMoveDestinations(adapter, moveTargetPaths)
 			})
 			.then((destinations) => {
 				if (cancelled || destinations.length === 0) {
@@ -692,7 +688,7 @@ export function FileBrowser<TMetadata = unknown>({
 		return () => {
 			cancelled = true
 		}
-	}, [adapter, browser.selectedPaths, moveDialogOpen])
+	}, [adapter, moveTargetPaths])
 
 	async function createFolder() {
 		if (!newFolderName.trim()) {
@@ -761,26 +757,37 @@ export function FileBrowser<TMetadata = unknown>({
 		setInlineRenameError(null)
 	}
 
+	function openDeleteConfirm(items = browser.selectedItems) {
+		if (items.length === 0) {
+			return
+		}
+		setDeleteTargetItems(items)
+	}
+
 	async function deleteSelectedItems() {
-		setDeleteConfirmOpen(false)
+		const targets = deleteTargetItems
+		if (!targets || targets.length === 0) {
+			return
+		}
+		setDeleteTargetItems(null)
 		try {
-			await browser.deleteSelected()
+			await browser.deletePaths(targets.map((item) => item.path))
 		} catch (error) {
 			if (error instanceof FileBrowserBulkActionError) {
 				setBulkFailure(error)
 				return
 			}
-			setDeleteConfirmOpen(true)
+			setDeleteTargetItems(targets)
 			throw error
 		}
 	}
 
-	function openMoveDialog() {
-		if (browser.selectedPaths.length === 0) {
+	function openMoveDialog(paths = browser.selectedPaths) {
+		if (paths.length === 0) {
 			return
 		}
 		setMoveDestination(browser.currentPath)
-		setMoveDialogOpen(true)
+		setMoveTargetPaths(paths)
 	}
 
 	function announceMove(count: number, toDir: string) {
@@ -788,14 +795,18 @@ export function FileBrowser<TMetadata = unknown>({
 	}
 
 	async function moveSelectedItems() {
-		const count = browser.selectedPaths.length
+		const paths = moveTargetPaths
+		if (!paths || paths.length === 0) {
+			return
+		}
+		const count = paths.length
 		try {
-			await browser.moveSelectedTo(moveDestination)
-			setMoveDialogOpen(false)
+			await browser.movePathsTo(paths, moveDestination)
+			setMoveTargetPaths(null)
 			announceMove(count, moveDestination)
 		} catch (error) {
 			if (error instanceof FileBrowserBulkActionError) {
-				setMoveDialogOpen(false)
+				setMoveTargetPaths(null)
 				setBulkFailure(error)
 				return
 			}
@@ -878,9 +889,6 @@ export function FileBrowser<TMetadata = unknown>({
 	function openItemContextMenu(item: FileNode<TMetadata>, event: MouseEvent) {
 		event.preventDefault()
 		event.stopPropagation()
-		if (!browser.selectedPaths.includes(item.path)) {
-			browser.selectOnly(item.path)
-		}
 		setContextMenu({
 			target: 'item',
 			item,
@@ -891,9 +899,6 @@ export function FileBrowser<TMetadata = unknown>({
 	}
 
 	function openItemMenu(item: FileNode<TMetadata>, anchor: HTMLElement) {
-		if (!browser.selectedPaths.includes(item.path)) {
-			browser.selectOnly(item.path)
-		}
 		const rect = anchor.getBoundingClientRect()
 		setContextMenu({
 			target: 'item',
@@ -929,6 +934,9 @@ export function FileBrowser<TMetadata = unknown>({
 	function openEmptyContextMenu(event: MouseEvent) {
 		event.preventDefault()
 		browser.clearSelection()
+		if (!canCreateFolder && !canUpload && (readOnly || !browser.clipboard)) {
+			return
+		}
 		setContextMenu({
 			target: 'empty',
 			x: event.clientX,
@@ -954,30 +962,37 @@ export function FileBrowser<TMetadata = unknown>({
 		const safeIndex = currentIndex >= 0 ? currentIndex : 0
 		const next = previewFiles[(safeIndex + direction + previewFiles.length) % previewFiles.length]
 		setOpenFile({ item: next, mode: 'preview' })
-		browser.selectOnly(next.path)
+	}
+
+	async function downloadItems(items: FileNode<TMetadata>[]) {
+		if (!canDownloadItems(items, supportsBulkDownload)) {
+			return
+		}
+
+		if (items.length === 1 && items[0].kind === 'file') {
+			await downloadItem(items[0])
+			return
+		}
+
+		const totalBytes = items.reduce((sum, item) => sum + (item.size ?? 0), 0)
+		await downloadPaths(
+			items.map((item) => item.path),
+			totalBytes
+		)
 	}
 
 	async function downloadSelection() {
-		if (!canDownloadSelection) {
-			return
-		}
-
-		if (browser.selectedItems.length === 1 && browser.selectedItems[0].kind === 'file') {
-			await downloadItem(browser.selectedItems[0])
-			return
-		}
-
-		const paths = browser.selectedPaths
-		await downloadPaths(paths, totalSelectedBytes)
+		await downloadItems(browser.selectedItems)
 	}
 
 	async function downloadItem(item: FileNode<TMetadata>) {
 		if (item.kind === 'file') {
-			await transfers.prepareSingleDownload({
+			const job = await transfers.prepareSingleDownload({
 				adapter,
 				path: item.path,
 				selectedBytes: item.size ?? 0
 			})
+			completePreparedDownload(transfers, job, item.name)
 			return
 		}
 
@@ -991,13 +1006,15 @@ export function FileBrowser<TMetadata = unknown>({
 			return
 		}
 
-		await transfers.prepareBulkDownload({
+		const job = await transfers.prepareBulkDownload({
 			allowClientZipFallback,
 			adapter,
 			paths,
 			selectedBytes,
 			warnZipSizeBytes
 		})
+		const fallbackName = paths.length === 1 ? `${getFileBrowserBasename(paths[0]) || 'download'}.zip` : 'download.zip'
+		completePreparedDownload(transfers, job, job.fileName ?? fallbackName)
 	}
 
 	async function uploadInputFiles(files: FileList | null) {
@@ -1309,7 +1326,7 @@ export function FileBrowser<TMetadata = unknown>({
 				)}
 			</button>
 			{!isNarrow ? viewToggle : null}
-			{!readOnly && browser.capabilities.createFolder ? (
+			{canCreateFolder ? (
 				<button
 					className={commandButton(false)}
 					onClick={() => {
@@ -1362,9 +1379,9 @@ export function FileBrowser<TMetadata = unknown>({
 			itemCount={browser.filteredItems.length}
 			onCopy={() => copySelectedItems()}
 			onCut={() => cutSelectedItems()}
-			onDelete={() => setDeleteConfirmOpen(true)}
+			onDelete={() => openDeleteConfirm()}
 			onDownload={() => void downloadSelection()}
-			onMove={openMoveDialog}
+			onMove={() => openMoveDialog()}
 			onRename={openRenameDialog}
 			onSelectAll={browser.selectAllLoaded}
 			onSelectNone={browser.clearSelection}
@@ -1390,7 +1407,7 @@ export function FileBrowser<TMetadata = unknown>({
 					return
 				}
 				event.preventDefault()
-				if (!readOnly) {
+				if (canUpload) {
 					setDropActive(true)
 				}
 			}}
@@ -1415,13 +1432,13 @@ export function FileBrowser<TMetadata = unknown>({
 					return
 				}
 				setDropActive(false)
-				if (readOnly) {
+				if (!canUpload) {
 					return
 				}
 				void beginUploadDrop(event.dataTransfer)
 			}}
 			onPaste={(event) => {
-				if (readOnly) {
+				if (!canUpload) {
 					return
 				}
 				const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'))
@@ -1549,7 +1566,7 @@ export function FileBrowser<TMetadata = unknown>({
 										/>
 									</label>
 									{!isNarrow ? secondaryControls : null}
-									{!isNarrow && !readOnly ? (
+									{!isNarrow && canUpload ? (
 										<button className={primaryButton()} onClick={() => uploadInputRef.current?.click()} type="button">
 											<Upload aria-hidden="true" className="size-4" />
 											Tải lên
@@ -1565,7 +1582,7 @@ export function FileBrowser<TMetadata = unknown>({
 						) : null}
 
 						<div
-							className={`relative min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--fb-bg)] px-[var(--fb-pad)] pb-[var(--fb-pad)] pt-1 ${isNarrow ? 'px-3 pt-3' : ''} ${isNarrow && !readOnly && !mobileSelection ? 'pb-[calc(var(--fb-gap)*20)]' : ''} ${SURFACE_MOTION}`}
+							className={`relative min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--fb-bg)] px-[var(--fb-pad)] pb-[var(--fb-pad)] pt-1 ${isNarrow ? 'px-3 pt-3' : ''} ${isNarrow && canUpload && !mobileSelection ? 'pb-[calc(var(--fb-gap)*20)]' : ''} ${SURFACE_MOTION}`}
 							onClick={clearSelectionFromEmptySurface}
 							onContextMenu={openEmptyContextMenu}
 							onFocus={(event) => {
@@ -1692,7 +1709,7 @@ export function FileBrowser<TMetadata = unknown>({
 								{browser.filteredItems.length} mục
 								{browser.selectedPaths.length ? ` · Đã chọn ${browser.selectedPaths.length}` : ''}
 							</span>
-							{isNarrow && !readOnly && !mobileSelection ? (
+							{isNarrow && canUpload && !mobileSelection ? (
 								<button
 									aria-label="Tải lên"
 									className={`${primaryButton()} absolute bottom-[calc(var(--fb-gap)*14)] right-4 rounded-full px-5 shadow-[0_10px_24px_color-mix(in_oklch,var(--fb-accent)_35%,transparent)]`}
@@ -1739,21 +1756,23 @@ export function FileBrowser<TMetadata = unknown>({
 			{contextMenu ? (
 				<ContextMenu
 					browser={browser}
-					canDownload={canDownloadSelection}
+					canCreateFolder={canCreateFolder}
+					canDownload={contextMenuCanDownload}
+					canUpload={canUpload}
 					menu={contextMenu}
 					onClose={() => setContextMenu(null)}
-					onDelete={() => setDeleteConfirmOpen(true)}
-					onDownload={() => void downloadSelection()}
-					onMove={openMoveDialog}
+					onDelete={() => openDeleteConfirm(contextMenuTargetItems)}
+					onDownload={() => void downloadItems(contextMenuTargetItems)}
+					onMove={() => openMoveDialog(contextMenuTargetPaths)}
 					onNewFolder={() => {
 						setNewFolderError(null)
 						setNewFolderOpen(true)
 					}}
-					onCopy={() => copySelectedItems()}
+					onCopy={() => copySelectedItems(contextMenuTargetPaths)}
 					onCopyPath={(item) =>
-						void copyItemPaths(browser.selectedPaths.includes(item.path) ? browser.selectedPaths : [item.path])
+						void copyItemPaths(browser.selectedPaths.includes(item.path) ? browser.selectedItems : [item])
 					}
-					onCut={() => cutSelectedItems()}
+					onCut={() => cutSelectedItems(contextMenuTargetPaths)}
 					onPaste={() => void pasteClipboardInto(browser.currentPath)}
 					onRename={openRenameDialog}
 					onUpload={() => uploadInputRef.current?.click()}
@@ -1761,7 +1780,7 @@ export function FileBrowser<TMetadata = unknown>({
 					onEdit={(item) => openEditor(item)}
 					onOpen={(item) => openItem(item)}
 					readOnly={readOnly}
-					selectionWritable={selectionWritable}
+					selectionWritable={contextMenuWritable}
 				/>
 			) : null}
 
@@ -1860,8 +1879,8 @@ export function FileBrowser<TMetadata = unknown>({
 				</ResponsiveDialog>
 			) : null}
 
-			{deleteConfirmOpen ? (
-				<ResponsiveDialog label="Xóa các mục đã chọn" narrow={isNarrow} onClose={() => setDeleteConfirmOpen(false)}>
+			{deleteTargetItems ? (
+				<ResponsiveDialog label="Xóa các mục đã chọn" narrow={isNarrow} onClose={() => setDeleteTargetItems(null)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[420px]`}
 						onSubmit={(event) => {
@@ -1877,7 +1896,7 @@ export function FileBrowser<TMetadata = unknown>({
 						<ul
 							className={`m-0 mt-3 max-h-32 list-none overflow-auto rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-bg)] px-3 py-1.5 text-[calc(var(--fb-font)-1px)] ${SURFACE_MOTION}`}
 						>
-							{browser.selectedItems.map((item) => (
+							{deleteTargetItems.map((item) => (
 								<li className="flex min-w-0 items-center gap-2 py-1" key={item.path}>
 									<FileTypeTile item={item} size="sm" />
 									<span className="truncate">{item.name}</span>
@@ -1885,7 +1904,7 @@ export function FileBrowser<TMetadata = unknown>({
 							))}
 						</ul>
 						<div className={DIALOG_ACTIONS}>
-							<button className={commandButton(false)} onClick={() => setDeleteConfirmOpen(false)} type="button">
+							<button className={commandButton(false)} onClick={() => setDeleteTargetItems(null)} type="button">
 								Hủy
 							</button>
 							<button className={dangerButton()} type="submit">
@@ -1896,8 +1915,8 @@ export function FileBrowser<TMetadata = unknown>({
 				</ResponsiveDialog>
 			) : null}
 
-			{moveDialogOpen ? (
-				<ResponsiveDialog label="Di chuyển các mục đã chọn" narrow={isNarrow} onClose={() => setMoveDialogOpen(false)}>
+			{moveTargetPaths ? (
+				<ResponsiveDialog label="Di chuyển các mục đã chọn" narrow={isNarrow} onClose={() => setMoveTargetPaths(null)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[480px]`}
 						onSubmit={(event) => {
@@ -1920,7 +1939,7 @@ export function FileBrowser<TMetadata = unknown>({
 							Đích đến: {moveDestination}
 						</div>
 						<div className={DIALOG_ACTIONS}>
-							<button className={commandButton(false)} onClick={() => setMoveDialogOpen(false)} type="button">
+							<button className={commandButton(false)} onClick={() => setMoveTargetPaths(null)} type="button">
 								Hủy
 							</button>
 							<button className={primaryButton()} type="submit">
@@ -2356,27 +2375,26 @@ function FileCard<TMetadata>({
 			role="gridcell"
 			tabIndex={active ? 0 : -1}
 		>
-			{selectionMode ? (
-				<button
-					aria-checked={selected}
-					aria-label={`Chọn ${item.name}`}
-					role="checkbox"
-					className="absolute left-0 top-0 z-10 grid size-[calc(var(--fb-gap)*11)] place-items-center"
-					data-fb-touch-control
-					onClick={(event) => {
-						event.stopPropagation()
-						onToggle()
-					}}
-					tabIndex={-1}
-					type="button"
-				>
-					<SelectionMark selected={selected} visibleOnHover={false} />
-				</button>
-			) : (
-				<span className="absolute left-[calc(var(--fb-card-pad)+8px)] top-[calc(var(--fb-card-pad)+8px)] z-[1]">
-					<SelectionMark selected={selected} />
-				</span>
-			)}
+			<button
+				aria-checked={selected}
+				aria-label={`Chọn ${item.name}`}
+				role="checkbox"
+				className={`absolute z-10 grid place-items-center rounded-[5px] ${FOCUS_RING} ${
+					selectionMode
+						? 'left-0 top-0 size-[calc(var(--fb-gap)*11)]'
+						: 'left-[calc(var(--fb-card-pad)+4px)] top-[calc(var(--fb-card-pad)+4px)] size-7 hover:bg-[var(--fb-surface-2)]'
+				}`}
+				data-fb-touch-control
+				onClick={(event) => {
+					event.stopPropagation()
+					onToggle()
+				}}
+				onDoubleClick={(event) => event.stopPropagation()}
+				tabIndex={-1}
+				type="button"
+			>
+				<SelectionMark selected={selected} visibleOnHover={false} />
+			</button>
 			<span className="absolute right-[calc(var(--fb-card-pad)+4px)] top-[calc(var(--fb-card-pad)+4px)] z-[1]">
 				<ItemMenuButton
 					className="bg-[color-mix(in_oklch,var(--fb-surface)_85%,transparent)]"
@@ -2554,7 +2572,7 @@ function FileTable<TMetadata>({
 	renderItemMeta?: (item: FileNode<TMetadata>, context: { view: FileBrowserView }) => ReactNode
 	rootLabel: string
 }) {
-	const showCheckboxes = !narrow || selectionMode
+	const showCheckboxes = true
 	const selectedCount = browser.filteredItems.filter((item) => selectedPaths.includes(item.path)).length
 	const allSelected = selectedCount > 0 && selectedCount === browser.filteredItems.length
 	const headCell = `h-10 border-b border-[var(--fb-border)] px-[var(--fb-cell-x)] text-[var(--fb-font-sm)] font-semibold uppercase tracking-[0.06em] text-[var(--fb-muted)]`
@@ -2796,7 +2814,9 @@ function TouchRow({ onLongPress, ...props }: React.ComponentProps<'tr'> & { onLo
 
 function ContextMenu<TMetadata>({
 	browser,
+	canCreateFolder,
 	canDownload,
+	canUpload,
 	menu,
 	onClose,
 	onDelete,
@@ -2816,7 +2836,9 @@ function ContextMenu<TMetadata>({
 	selectionWritable
 }: {
 	browser: BrowserLike<TMetadata>
+	canCreateFolder: boolean
 	canDownload: boolean
+	canUpload: boolean
 	menu: ContextMenuState<TMetadata>
 	onClose: () => void
 	onDelete: () => void
@@ -2944,14 +2966,10 @@ function ContextMenu<TMetadata>({
 				</>
 			) : (
 				<>
-					{!readOnly ? (
-						<>
-							{browser.capabilities.createFolder ? (
-								<ContextMenuButton onClick={() => run(onNewFolder)}>Thư mục mới</ContextMenuButton>
-							) : null}
-							<ContextMenuButton onClick={() => run(onUpload)}>Tải lên</ContextMenuButton>
-						</>
+					{canCreateFolder ? (
+						<ContextMenuButton onClick={() => run(onNewFolder)}>Thư mục mới</ContextMenuButton>
 					) : null}
+					{canUpload ? <ContextMenuButton onClick={() => run(onUpload)}>Tải lên</ContextMenuButton> : null}
 					{!readOnly && browser.clipboard ? (
 						<ContextMenuButton onClick={() => run(onPaste)}>Dán vào đây</ContextMenuButton>
 					) : null}
@@ -3646,29 +3664,6 @@ function UploadRejectionAlert({
 			</div>
 		</div>
 	)
-}
-
-function selectWithEvent<TMetadata>(
-	browser: BrowserLike<TMetadata>,
-	path: string,
-	event: MouseEvent | KeyboardEvent,
-	options: {
-		cancelPendingSelectedItemUnselect: () => void
-		scheduleSelectedItemUnselect: (path: string) => void
-	}
-) {
-	if ('shiftKey' in event && event.shiftKey) {
-		options.cancelPendingSelectedItemUnselect()
-		browser.selectRange(path)
-	} else if ('metaKey' in event && (event.metaKey || event.ctrlKey)) {
-		options.cancelPendingSelectedItemUnselect()
-		browser.toggleSelection(path)
-	} else if (browser.selectedPaths.length === 1 && browser.selectedPaths[0] === path) {
-		options.scheduleSelectedItemUnselect(path)
-	} else {
-		options.cancelPendingSelectedItemUnselect()
-		browser.selectOnly(path)
-	}
 }
 
 function hasSelectionModifier(event: MouseEvent | KeyboardEvent): boolean {

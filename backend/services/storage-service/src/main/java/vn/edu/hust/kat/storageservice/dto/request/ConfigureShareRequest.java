@@ -26,9 +26,6 @@ public class ConfigureShareRequest {
     @JsonProperty("user_ids")
     private List<UUID> userIds;
 
-    @JsonProperty("password")
-    private String password;
-
     @JsonProperty("expires_at")
     private LocalDateTime expiresAt;
 

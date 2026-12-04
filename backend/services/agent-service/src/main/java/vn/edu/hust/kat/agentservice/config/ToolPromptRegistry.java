@@ -7,6 +7,9 @@ import dev.langchain4j.model.chat.request.json.JsonNumberSchema;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.request.json.JsonSchemaElement;
 import dev.langchain4j.model.chat.request.json.JsonStringSchema;
+import dev.langchain4j.skills.ClassPathSkillLoader;
+import dev.langchain4j.skills.Skill;
+import dev.langchain4j.skills.Skills;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -14,6 +17,7 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
@@ -23,6 +27,7 @@ import org.yaml.snakeyaml.Yaml;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -107,7 +112,7 @@ public class ToolPromptRegistry {
 
         JsonObjectSchema.Builder schemaBuilder = JsonObjectSchema.builder()
                 .description(baseParameters.description())
-                .properties(updatedProps);
+                .addProperties(updatedProps);
 
         if (baseParameters.required() != null) {
             schemaBuilder.required(baseParameters.required());

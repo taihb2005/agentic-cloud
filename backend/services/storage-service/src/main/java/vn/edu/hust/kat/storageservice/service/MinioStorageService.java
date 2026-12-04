@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -115,6 +116,37 @@ public class MinioStorageService {
         } catch (Exception e) {
             log.error("Lỗi khi đọc nội dung object trên MinIO cho bucket={}, objectKey={}", bucketName, objectKey, e);
             throw new RuntimeException("Không thể đọc nội dung tệp tin trên MinIO: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Mở InputStream để đọc trực tiếp dữ liệu object từ MinIO theo từng chunk.
+     * Người gọi phải tự đóng InputStream (try-with-resources) sau khi sử dụng.
+     */
+    public Optional<InputStream> openObjectStreamIfExists(String bucketName, String objectKey) {
+        if (bucketName == null || bucketName.isBlank() || objectKey == null || objectKey.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            InputStream stream = internalMinioClient.getObject(
+                    GetObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .build()
+            );
+            return Optional.of(stream);
+        } catch (ErrorResponseException e) {
+            String code = e.errorResponse() != null ? e.errorResponse().code() : null;
+            if ("NoSuchKey".equals(code) || "NoSuchBucket".equals(code)) {
+                log.warn("Object không tồn tại trên MinIO khi stream ZIP: bucket={}, key={}", bucketName, objectKey);
+                return Optional.empty();
+            }
+            log.error("Lỗi ErrorResponse từ MinIO khi mở stream cho bucket={}, objectKey={}, code={}",
+                    bucketName, objectKey, code, e);
+            throw new RuntimeException("Lỗi đọc object từ MinIO: " + e.getMessage(), e);
+        } catch (Exception e) {
+            log.error("Lỗi khi mở stream object trên MinIO cho bucket={}, objectKey={}", bucketName, objectKey, e);
+            throw new RuntimeException("Không thể mở stream object từ MinIO: " + e.getMessage(), e);
         }
     }
 

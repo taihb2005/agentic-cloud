@@ -1,8 +1,8 @@
 export type FileBrowserDensity = 'comfortable' | 'compact'
 
 export const FILE_BROWSER_THEME_CONTRACT = {
-	accent: 'var(--color-primary-500, oklch(.54 .19 285))',
-	accentSoft: 'var(--color-primary-50, oklch(.54 .19 285 / .09))',
+	accent: 'var(--color-primary-500, oklch(.54 .19 255))',
+	accentSoft: 'var(--color-primary-50, oklch(.54 .19 255 / .09))',
 	bg: 'var(--color-gray-50, #f5f5f9)',
 	surface: 'var(--color-white, #fff)',
 	surface2: 'var(--color-gray-100, #f1f1f6)',

@@ -63,8 +63,8 @@ export function FileView<TMetadata>({
 	const baselineRef = useRef<FileNode<TMetadata>>(item)
 	const rootRef = useRef<HTMLElement>(null)
 	// Hosts often pass plugin arrays inline; read the latest values without reloading on every render.
-	const latestRef = useRef({ adapter, hasEditor: Boolean(editor), item, read, readLimit })
-	latestRef.current = { adapter, hasEditor: Boolean(editor), item, read, readLimit }
+	const latestRef = useRef({ adapter, hasEditor: Boolean(editor), hasPreview: Boolean(previewer), item, read, readLimit })
+	latestRef.current = { adapter, hasEditor: Boolean(editor), hasPreview: Boolean(previewer), item, read, readLimit }
 	const dirty = edited !== null
 	const bytes = edited !== null ? byteLength(edited) : content !== null ? byteLength(content) : (item.size ?? 0)
 	const tooLong = Boolean(editor) && bytes > maxBytes
@@ -72,15 +72,21 @@ export function FileView<TMetadata>({
 	const blocked = tooLong || invalid !== null
 
 	const load = useCallback(async () => {
-		const { adapter, hasEditor, item, read, readLimit } = latestRef.current
+		const { adapter, hasEditor, hasPreview, item, read, readLimit } = latestRef.current
 		setPhase({ type: 'loading' })
 		setError(null)
 		try {
-			const latest = hasEditor && adapter.stat ? await adapter.stat(item.path) : item
-			const signed = await adapter.signedUrl(item.path)
-			baselineRef.current = latest
-			setUrl(signed)
-			setContent(read && (item.size ?? 0) <= readLimit ? await fetchFileContent(signed, read) : null)
+			if (!hasEditor && !hasPreview) {
+				baselineRef.current = item
+				setUrl('')
+				setContent(null)
+			} else {
+				const latest = hasEditor && adapter.stat ? await adapter.stat(item.path) : item
+				const signed = await adapter.signedUrl(item.path, { disposition: 'inline' })
+				baselineRef.current = latest
+				setUrl(signed)
+				setContent(read && (item.size ?? 0) <= readLimit ? await fetchFileContent(signed, read) : null)
+			}
 		} catch (caught) {
 			setError(toMessage(caught))
 		}
@@ -307,7 +313,7 @@ export function FileView<TMetadata>({
 						>
 							<Icon className="size-8" strokeWidth={1.5} />
 						</span>
-						<div className="font-semibold">Không có bản xem trước cho tệp này</div>
+						<div className="font-semibold">Không thể hiện bản xem trước</div>
 						<div className="text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
 							Tải tệp xuống để mở trên thiết bị của bạn.
 						</div>

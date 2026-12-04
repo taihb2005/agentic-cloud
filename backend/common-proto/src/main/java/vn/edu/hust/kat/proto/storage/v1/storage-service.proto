@@ -220,7 +220,8 @@ message NodeShareDetailGrpcResponse {
   bool is_public = 7;
   string share_token = 8;
   string shared_url = 9;
-  bool is_password_protected = 10;
+  reserved 10;
+  reserved "is_password_protected";
   string expires_at = 11;
   int32 max_access_count = 12;
   repeated SharedUserGrpcItem shared_users = 13;

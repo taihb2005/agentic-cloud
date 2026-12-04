@@ -101,19 +101,13 @@ public class UndoService {
         String summaryMessage;
         if (failedCount > 0) {
             summaryMessage = String.format(
-                    "Hoàn tác turn dừng do lỗi (đã hoàn tác %d/%d hành động, lỗi %d). Nhánh hội thoại chưa được rewind.",
+                    "Hoàn tác thất bại, đã hoàn tác %d/%d hành động, lỗi %d.",
                     undoneCount, undoableLogs.size(), failedCount
             );
         } else if (undoableLogs.isEmpty()) {
-            summaryMessage = rewound
-                    ? "Turn không có hành động cần hoàn tác; đã rewind nhánh hội thoại."
-                    : "Turn không có hành động nào ở trạng thái UNDOABLE.";
+            summaryMessage = "Không có hành động nào cần hoàn tác.";
         } else {
-            summaryMessage = String.format(
-                    "Đã hoàn tác thành công %d hành động theo thứ tự LIFO%s.",
-                    undoneCount,
-                    rewound ? " và rewind nhánh hội thoại" : ""
-            );
+            summaryMessage = "Thao tác thành công";
         }
 
         return TurnUndoResponse.builder()

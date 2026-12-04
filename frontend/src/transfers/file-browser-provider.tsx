@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Download, Pause, Play, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PropsWithChildren } from 'react'
 import { createPortal } from 'react-dom'
+import { getFileBrowserBasename } from '../core/path'
 import { TransferManager } from './transfer-manager'
 import { ResponsiveDialog, useNarrowViewport } from '../components/responsive'
 import type {
@@ -205,7 +206,7 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 									<a
 										aria-label="Mở tệp tải xuống đã chuẩn bị"
 										className={`inline-flex min-h-[calc(var(--fb-gap)*11)] min-w-0 items-center gap-1.5 rounded-[calc(var(--fb-radius)-2px)] px-2 py-1 font-semibold text-[color-mix(in_oklch,var(--fb-ok)_85%,var(--fb-text))] hover:bg-[color-mix(in_oklch,var(--fb-ok-soft)_60%,var(--fb-surface))] sm:min-h-8 [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)] ${WIDGET_CONTROL_MOTION}`}
-										download
+										download={download.fileName || true}
 										href={download.url}
 										onClick={() => manager.dismissDownload(download.id)}
 									>
@@ -227,7 +228,17 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 									<span>Tệp zip client lớn</span>
 									<button
 										className={widgetTextButton()}
-										onClick={() => void manager.confirmBulkDownload(download.id)}
+										onClick={() =>
+											void manager.confirmBulkDownload(download.id).then((job) => {
+												if (job) {
+													const fallbackFilename =
+														job.paths.length === 1
+															? `${getFileBrowserBasename(job.paths[0]) || 'download'}.zip`
+															: 'download.zip'
+													completePreparedDownload(manager, job, job.fileName ?? fallbackFilename)
+												}
+											})
+										}
 										type="button"
 									>
 										Tiếp tục
@@ -497,6 +508,9 @@ function formatTransferBytes(bytes: number): string {
 
 function formatDownloadReadyLabel(download: BulkDownloadJob): string {
 	const expiresIn = download.expiresAt ? formatExpiresIn(download.expiresAt) : undefined
+	if (download.fileName) {
+		return expiresIn ? `Tải xuống ${download.fileName}, hết hạn sau ${expiresIn}` : `Tải xuống ${download.fileName}`
+	}
 
 	return expiresIn ? `Tải xuống sẵn sàng, hết hạn sau ${expiresIn}` : 'Tải xuống sẵn sàng'
 }
@@ -516,4 +530,30 @@ function formatExpiresIn(expiresAt: string): string | undefined {
 	}
 
 	return `${Math.ceil(remainingMs / (24 * 60 * 60 * 1000))} ngày`
+}
+
+export function triggerBrowserDownload(url: string, filename?: string): void {
+	if (typeof document === 'undefined') return
+	const anchor = document.createElement('a')
+	anchor.href = url
+	anchor.download = filename ?? ''
+	anchor.rel = 'noopener noreferrer'
+	anchor.style.display = 'none'
+	document.body.appendChild(anchor)
+	anchor.click()
+	anchor.remove()
+}
+
+export function completePreparedDownload(
+	manager: Pick<TransferManager, 'dismissDownload'>,
+	job: BulkDownloadJob,
+	filename?: string
+): void {
+	if (job.status !== 'ready' || !job.url) return
+	triggerBrowserDownload(job.url, filename)
+	if (job.url.startsWith('blob:')) {
+		setTimeout(() => manager.dismissDownload(job.id), 1000)
+	} else {
+		manager.dismissDownload(job.id)
+	}
 }

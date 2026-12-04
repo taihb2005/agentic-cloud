@@ -7,7 +7,7 @@ import dev.langchain4j.service.UserMessage;
 
 public interface CloudAgent {
 
-    String SYSTEM_PROMPT_RESOURCE = "prompts/system-prompt.txt";
+    String SYSTEM_PROMPT_RESOURCE = "prompts/system-prompt-v2.txt";
 
     @SystemMessage(fromResource = SYSTEM_PROMPT_RESOURCE)
     String chat(@MemoryId String memoryId, @UserMessage String message);

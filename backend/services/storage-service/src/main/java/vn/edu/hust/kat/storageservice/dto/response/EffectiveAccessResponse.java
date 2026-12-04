@@ -42,14 +42,6 @@ public class EffectiveAccessResponse {
     @Schema(description = "Tên của thư mục tổ tiên chia sẻ quyền gốc (nếu kế thừa)", example = "Tai-lieu-du-an-2026")
     private String inheritedFromNodeName;
 
-    @JsonProperty("is_password_protected")
-    @Schema(description = "true nếu node hoặc cây cha có mật khẩu", example = "true")
-    private Boolean isPasswordProtected;
-
-    @JsonProperty("is_unlocked")
-    @Schema(description = "true nếu đã mở khóa thành công trong phiên này", example = "true")
-    private Boolean isUnlocked;
-
     @JsonProperty("can_view")
     @Schema(description = "true nếu có quyền xem/duyệt/tải", example = "true")
     private Boolean canView;

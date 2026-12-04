@@ -31,7 +31,6 @@ public class SharedNodesController {
     public ResponseEntity<ApiResponse<PagedResponse<SharedWithMeNodeResponse>>> getSharedWithMe(
             @AuthenticationPrincipal FsUser user,
             @RequestHeader(name = "X-User-Id", required = false) UUID headerUserId,
-            @RequestHeader(name = "X-Share-Access-Token", required = false) String shareAccessToken,
             @Parameter(description = "Lọc theo loại node: FILE hoặc FOLDER")
             @RequestParam(name = "node_type", required = false) String nodeType,
             @Parameter(description = "Lọc theo quyền: VIEW hoặc EDIT")
@@ -53,8 +52,7 @@ public class SharedNodesController {
                 name,
                 page,
                 size,
-                sort,
-                shareAccessToken
+                sort
         );
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách chia sẻ thành công", response));
     }
@@ -64,12 +62,11 @@ public class SharedNodesController {
     public ResponseEntity<ApiResponse<EffectiveAccessResponse>> checkEffectiveAccess(
             @AuthenticationPrincipal FsUser user,
             @RequestHeader(name = "X-User-Id", required = false) UUID headerUserId,
-            @RequestHeader(name = "X-Share-Access-Token", required = false) String shareAccessToken,
             @Parameter(description = "ID của node cần kiểm tra quyền truy cập")
             @PathVariable("id") Long id
     ) {
         UUID callerUserId = resolveUserId(user, headerUserId);
-        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(callerUserId, id, shareAccessToken);
+        EffectiveAccessResponse response = sharedNodesService.checkEffectiveAccess(callerUserId, id);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

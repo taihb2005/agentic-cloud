@@ -44,6 +44,7 @@ export type UseFileBrowserOptions<TMetadata = unknown> = {
 	onSearchQueryChange?: (query: string) => void
 	/** The view the browser opens in. Defaults to the list. */
 	initialView?: FileBrowserView
+	refreshToken?: number | string
 }
 
 export type UseFileBrowserResult<TMetadata = unknown> = {
@@ -99,7 +100,8 @@ export function useFileBrowser<TMetadata = unknown>({
 	searchQuery: controlledSearchQuery,
 	initialSearchQuery = '',
 	onSearchQueryChange,
-	initialView = 'list'
+	initialView = 'list',
+	refreshToken
 }: UseFileBrowserOptions<TMetadata>): UseFileBrowserResult<TMetadata> {
 	const controlledPath = path === undefined ? undefined : normalizeFileBrowserPath(path)
 	const [uncontrolledPath, setUncontrolledPath] = useState(() => normalizeFileBrowserPath(initialPath))
@@ -183,6 +185,30 @@ export function useFileBrowser<TMetadata = unknown>({
 				}
 
 				setItems((current) => (mode === 'append' ? mergeItems(current, result.items) : result.items))
+				if (mode === 'replace') {
+					const validPaths = new Set(result.items.map((item) => item.path))
+					setSelected((current) => {
+						let changed = false
+						for (const itemPath of current) {
+							if (!validPaths.has(itemPath)) {
+								changed = true
+								break
+							}
+						}
+						if (!changed) {
+							return current
+						}
+						const next = new Set<string>()
+						for (const itemPath of current) {
+							if (validPaths.has(itemPath)) {
+								next.add(itemPath)
+							}
+						}
+						return next
+					})
+					setFocusedPath((current) => (current && !validPaths.has(current) ? null : current))
+					setRangeAnchor((current) => (current && !validPaths.has(current) ? null : current))
+				}
 				cursorRef.current = result.cursor
 				setCursor(result.cursor)
 				setStatus('ready')
@@ -246,9 +272,9 @@ export function useFileBrowser<TMetadata = unknown>({
 		setCursor(undefined)
 		void Promise.resolve().then(() => loadPath(nextPath, 'replace'))
 		// Uncontrolled navigation loads directly. This effect handles adapter
-		// replacement and externally controlled path changes only.
+		// replacement, externally controlled path changes, and explicit refreshToken bumps.
 		// oxlint-disable-next-line react/exhaustive-deps
-	}, [adapter, controlledPath])
+	}, [adapter, controlledPath, refreshToken])
 
 	const selectOnly = useCallback((path: string) => {
 		const normalized = normalizeFileBrowserPath(path)

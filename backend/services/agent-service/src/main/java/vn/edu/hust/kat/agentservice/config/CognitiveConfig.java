@@ -1,14 +1,17 @@
 package vn.edu.hust.kat.agentservice.config;
 
 import dev.langchain4j.data.segment.TextSegment;
-import dev.langchain4j.model.chat.ChatLanguageModel;
-import dev.langchain4j.model.chat.StreamingChatLanguageModel;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolProvider;
+import dev.langchain4j.skills.ClassPathSkillLoader;
+import dev.langchain4j.skills.Skill;
+import dev.langchain4j.skills.Skills;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import dev.langchain4j.store.embedding.pgvector.DefaultMetadataStorageConfig;
@@ -19,6 +22,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import vn.edu.hust.kat.agentservice.context.UserContextManager;
+import vn.edu.hust.kat.agentservice.core.CloudChatModel;
+import vn.edu.hust.kat.agentservice.core.CloudChatModel;
+import vn.edu.hust.kat.agentservice.core.DelegatedStreamingChatModel;
 import vn.edu.hust.kat.agentservice.core.CloudAgent;
 import vn.edu.hust.kat.agentservice.memory.DualLayerMemoryManager;
 import vn.edu.hust.kat.agentservice.tools.ToolRegistry;
@@ -44,8 +51,8 @@ public class CognitiveConfig {
     private String embeddingModelName;
 
     @Bean
-    public ChatLanguageModel chatLanguageModel() {
-        log.info("Initializing ChatLanguageModel with model: {}", modelName);
+    public ChatModel ChatModel() {
+        log.info("Initializing ChatModel with model: {}", modelName);
         return OpenAiChatModel.builder()
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
@@ -57,8 +64,8 @@ public class CognitiveConfig {
     }
 
     @Bean
-    public StreamingChatLanguageModel streamingChatLanguageModel() {
-        log.info("Initializing StreamingChatLanguageModel with model: {}", modelName);
+    public StreamingChatModel streamingChatModel() {
+        log.info("Initializing StreamingChatModel with model: {}", modelName);
         return OpenAiStreamingChatModel.builder()
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
@@ -123,15 +130,19 @@ public class CognitiveConfig {
 
     @Bean
     public CloudAgent cloudAgent(
-            ChatLanguageModel chatLanguageModel,
-            StreamingChatLanguageModel streamingChatLanguageModel,
             DualLayerMemoryManager memoryManager,
-            ToolProvider toolProvider
+            ToolProvider toolProvider,
+            UserContextManager userContextManager
     ) {
-        log.info("Building LangChain4j CloudAgent with ToolProvider");
+        log.info("Building LangChain4j CloudAgent with cancellable models and ToolProvider");
+        ChatModel cancellableChatModel = new CloudChatModel(ChatModel(), userContextManager);
+        StreamingChatModel cancellableStreamingModel = new DelegatedStreamingChatModel(
+                streamingChatModel(),
+                userContextManager
+        );
         return AiServices.builder(CloudAgent.class)
-                .chatLanguageModel(chatLanguageModel)
-                .streamingChatLanguageModel(streamingChatLanguageModel)
+                .chatModel(cancellableChatModel)
+                .streamingChatModel(cancellableStreamingModel)
                 .chatMemoryProvider(memoryManager.getChatMemoryProvider())
                 .retrievalAugmentor(memoryManager.getUserScopedRetrievalAugmentor())
                 .toolProvider(toolProvider)

@@ -40,13 +40,13 @@ public class SharedWithMeNodeResponse {
     @Schema(description = "Quyền được cấp (VIEW hoặc EDIT)", example = "VIEW")
     private String permission;
 
-    @JsonProperty("is_password_protected")
-    @Schema(description = "true nếu có mật khẩu bảo vệ", example = "true")
-    private Boolean isPasswordProtected;
+    @JsonProperty("share_token")
+    @Schema(description = "Mã token của liên kết chia sẻ gắn với node", example = "a8f9c1d2e3b4a5c6d7e8f9a0b1c2d3e4")
+    private String shareToken;
 
-    @JsonProperty("is_unlocked")
-    @Schema(description = "true nếu đã mở khóa thành công trong phiên này", example = "false")
-    private Boolean isUnlocked;
+    @JsonProperty("shared_url")
+    @Schema(description = "Đường dẫn liên kết chia sẻ đầy đủ", example = "http://localhost:5000/?share=a8f9c1d2e3b4a5c6d7e8f9a0b1c2d3e4")
+    private String sharedUrl;
 
     @JsonProperty("owner")
     @Schema(description = "Thông tin người chia sẻ")

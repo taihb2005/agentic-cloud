@@ -93,6 +93,14 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("Phương thức không hỗ trợ", HttpStatus.FORBIDDEN));
     }
 
+    @ExceptionHandler(AgentExecutionCancelledException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAgentExecutionCancelled(AgentExecutionCancelledException ex) {
+        log.info("Agent execution cancelled: requestId={}, conversationId={}, turnId={}",
+                ex.getRequestId(), ex.getConversationId(), ex.getTurnId());
+        return ResponseEntity.ok()
+                .body(ApiResponse.error(ex.getMessage(), HttpStatus.OK));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneral(Exception ex) {
         log.error("Unhandled exception: {}", ex.getMessage(), ex);

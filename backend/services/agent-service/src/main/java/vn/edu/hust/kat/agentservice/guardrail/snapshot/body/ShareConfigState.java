@@ -1,5 +1,6 @@
 package vn.edu.hust.kat.agentservice.guardrail.snapshot.body;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.*;
 
@@ -10,6 +11,7 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ShareConfigState {
 
@@ -27,8 +29,6 @@ public class ShareConfigState {
     private String shareToken;
 
     private String sharedUrl;
-
-    private Boolean isPasswordProtected;
 
     /** Thời điểm hết hạn (ISO-8601) */
     private String expiresAt;

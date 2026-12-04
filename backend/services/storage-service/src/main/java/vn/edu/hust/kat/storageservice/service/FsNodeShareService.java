@@ -4,10 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.UriBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.DuplicateResourceException;
@@ -29,6 +27,7 @@ import vn.edu.hust.kat.storageservice.repository.FsUserRepository;
 import vn.edu.hust.kat.storageservice.utils.ShareTokenGenerator;
 
 import java.net.URI;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -46,7 +45,6 @@ public class FsNodeShareService {
     private final FsNodeShareUserRepository fsNodeShareUserRepository;
     private final FsNodePermissionRepository fsNodePermissionRepository;
     private final FsUserRepository fsUserRepository;
-    private final PasswordEncoder passwordEncoder;
     private final ShareTokenGenerator shareTokenGenerator;
 
     @Value("${app.frontend_host:localhost}")
@@ -80,26 +78,47 @@ public class FsNodeShareService {
     }
 
     /**
-     * Lấy thông tin cấu hình chia sẻ hiện tại (Owner only)
+     * Lấy thông tin cấu hình chia sẻ hiện tại (Owner only).
+     * Nếu node chưa có chia sẻ riêng nhưng nằm trong thư mục cha đang chia sẻ,
+     * thực hiện lazy traversal theo tổ tiên gần nhất và lazy-tạo share_token riêng trỏ thẳng tới node.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public NodeShareDetailResponse getShareDetail(UUID callerUserId, Long nodeId) {
         FsNode node = getNodeAndValidateOwner(callerUserId, nodeId);
-        FsShare share = fsShareRepository.findByNodeId(nodeId).orElse(null);
+        FsShare ownShare = fsShareRepository.findByNodeId(nodeId).orElse(null);
 
-        if (share == null || isNoneMode(share.getShareMode())) {
-            return NodeShareDetailResponse.builder()
-                    .nodeId(node.getId())
-                    .nodeName(node.getName())
-                    .isFolder(node.getIsFolder())
-                    .shareMode(MODE_PRIVATE)
-                    .permission(null)
-                    .isPasswordProtected(false)
-                    .users(Collections.emptyList())
-                    .build();
+        // Nếu như node đã có, trả về ngay kèm thông tin node gần nhất đang chứa liên kết chia sẻ đó
+        if (ownShare != null && ownShare.isExplicitMode()) {
+            FsShare parentShare = findNearestActiveExplicitAncestorShare(node).orElse(null);
+            return buildShareDetailResponse(node, ownShare, ownShare, false, parentShare);
         }
 
-        return buildShareDetailResponse(node, share);
+        // Lazy traversal, thử tìm rồi mới trả về
+        Optional<FsShare> ancestorShareOpt = findNearestActiveExplicitAncestorShare(node);
+        if (ancestorShareOpt.isEmpty()) {
+            return buildPrivateDetailResponse(node);
+        }
+
+        FsShare ancestorShare = ancestorShareOpt.get();
+        FsShare inheritedShare = ensureInheritedShareRecord(node, callerUserId, ownShare);
+        return buildShareDetailResponse(node, inheritedShare, ancestorShare, true, ancestorShare);
+    }
+
+    /**
+     * Lấy cấu hình chia sẻ trực tiếp của riêng node, không tạo bản ghi chia sẻ nào.
+     * Dùng cho gRPC undo snapshot của agent-service để khôi phục đúng trạng thái thừa kế.
+     */
+    @Transactional(readOnly = true)
+    public NodeShareDetailResponse getDirectShareDetail(UUID callerUserId, Long nodeId) {
+        FsNode node = getNodeAndValidateOwner(callerUserId, nodeId);
+        FsShare ownShare = fsShareRepository.findByNodeId(nodeId).orElse(null);
+
+        if (ownShare == null || !ownShare.isExplicitMode()) {
+            return buildPrivateDetailResponse(node);
+        }
+
+        FsShare parentShare = findNearestActiveExplicitAncestorShare(node).orElse(null);
+        return buildShareDetailResponse(node, ownShare, ownShare, false, parentShare);
     }
 
     /**
@@ -111,8 +130,17 @@ public class FsNodeShareService {
         FsShare share = fsShareRepository.findByNodeId(nodeId)
                 .orElseThrow(() -> new BadRequestException("Node hiện tại chưa được thiết lập chia sẻ"));
 
+        if (share.isInheritedMode()) {
+            throw new BadRequestException("Node hiện đang thừa kế quyền chia sẻ từ thư mục cha. Hãy thiết lập cấu hình riêng qua POST /share hoặc chỉnh sửa tại thư mục nguồn.");
+        }
+
         if (!isGroupMode(share.getShareMode())) {
             throw new BadRequestException("Node hiện tại không ở chế độ chia sẻ theo chế độ nhóm. Không thể cập nhật nhóm");
+        }
+
+        if (share.getShareToken() == null || share.getShareToken().isBlank()) {
+            ensureShareTokenAndUrl(share);
+            fsShareRepository.save(share);
         }
 
         String action = (request.getAction() != null) ? request.getAction().trim().toUpperCase() : "";
@@ -178,6 +206,7 @@ public class FsNodeShareService {
                 fsShareRepository.save(share);
 
                 fsNodeShareUserRepository.deleteByNodeId(nodeId);
+                fsNodeShareUserRepository.flush();
                 for (UUID uid : new LinkedHashSet<>(userIds)) {
                     FsNodeShareUser newUser = FsNodeShareUser.builder()
                             .node(node)
@@ -191,7 +220,9 @@ public class FsNodeShareService {
             default -> throw new BadRequestException("Thao tác không hợp lệ. Chỉ chấp nhận: ADD, REMOVE, CHANGE_PERMISSION, REPLACE_ALL");
         }
 
-        return buildShareDetailResponse(node, share);
+        FsShare refreshedShare = cascadeResetDescendantOverridesToInheritedIfFolder(node, share);
+        FsShare parentShare = findNearestActiveExplicitAncestorShare(node).orElse(null);
+        return buildShareDetailResponse(node, refreshedShare, refreshedShare, false, parentShare);
     }
 
     /**
@@ -199,32 +230,82 @@ public class FsNodeShareService {
      */
     @Transactional
     public void revokeUserShare(UUID callerUserId, Long nodeId, UUID targetUserId) {
-        getNodeAndValidateOwner(callerUserId, nodeId);
+        FsNode node = getNodeAndValidateOwner(callerUserId, nodeId);
+        FsShare ownShare = fsShareRepository.findByNodeId(nodeId).orElse(null);
+        if (ownShare != null && ownShare.isInheritedMode()) {
+            throw new BadRequestException("Node hiện đang thừa kế quyền chia sẻ từ thư mục cha. Hãy chỉnh sửa hoặc hủy chia sẻ tại thư mục nguồn.");
+        }
         log.info("Thu hồi quyền của userId={} trên nodeId={}", targetUserId, nodeId);
         fsNodeShareUserRepository.deleteByNodeIdAndUserId(nodeId, targetUserId);
+
+        if (Boolean.TRUE.equals(node.getIsFolder())
+                && node.getMaterializedPath() != null
+                && !node.getMaterializedPath().isBlank()) {
+            fsNodeShareUserRepository.deleteAllByDescendantNodes(node.getMaterializedPath(), node.getId());
+            fsShareRepository.resetDescendantExplicitSharesToInherited(node.getMaterializedPath(), node.getId());
+        }
     }
 
     /**
-     * Hủy toàn bộ chia sẻ trên node, đưa về chế độ riêng tư PRIVATE (Owner only)
+     * Hủy chia sẻ trên node (Owner only):
+     * - Node đang thừa kế (chưa ghi đè riêng) -> từ chối và chỉ rõ thư mục nguồn đang nắm giữ quyền.
+     * - Node đang ghi đè riêng trong thư mục cha được chia sẻ -> đặt lại về thừa kế từ tổ tiên (giữ share_token).
+     * - Node gốc chia sẻ -> đưa về PRIVATE (xóa share_token) và thu hồi toàn bộ con cháu nếu là thư mục.
      */
     @Transactional
     public void revokeAllShare(UUID callerUserId, Long nodeId) {
-        getNodeAndValidateOwner(callerUserId, nodeId);
+        FsNode node = getNodeAndValidateOwner(callerUserId, nodeId);
+        FsShare share = fsShareRepository.findByNodeId(nodeId).orElse(null);
+        Optional<FsShare> parentAncestorOpt = findNearestActiveExplicitAncestorShare(node);
+
+        if (share == null || !share.isExplicitMode()) {
+            if (parentAncestorOpt.isPresent()) {
+                FsNode ancestorNode = parentAncestorOpt.get().getNode();
+                throw new BadRequestException(String.format(
+                        "Không thể hủy lẻ quyền chia sẻ đang thừa kế từ thư mục '%s' (ID: %d). Hãy hủy chia sẻ tại thư mục nguồn đó.",
+                        ancestorNode.getName(),
+                        ancestorNode.getId()
+                ));
+            }
+            fsNodeShareUserRepository.deleteByNodeId(nodeId);
+            if (share != null && share.isInheritedMode()) {
+                clearShareToRevoked(share);
+                fsShareRepository.save(share);
+            }
+            return;
+        }
+
+        if (parentAncestorOpt.isPresent()) {
+            log.info("Đặt lại cấu hình chia sẻ của nodeId={} về trạng thái thừa kế từ thư mục cha", nodeId);
+            fsNodeShareUserRepository.deleteByNodeId(nodeId);
+
+            share.setShareMode(FsShare.ShareMode.INHERITED);
+            share.setIsPublic(false);
+            ensureShareTokenAndUrl(share);
+            share.setPermission(null);
+            share.setExpiresAt(null);
+            share.setMaxAccessCount(null);
+            share.setAccessCount(0);
+            share.setStatus(FsShare.ShareStatus.ACTIVE);
+            fsShareRepository.save(share);
+
+            if (Boolean.TRUE.equals(node.getIsFolder())) {
+                fsNodeShareUserRepository.deleteAllByDescendantNodes(node.getMaterializedPath(), node.getId());
+                fsShareRepository.resetDescendantExplicitSharesToInherited(node.getMaterializedPath(), node.getId());
+            }
+            return;
+        }
+
         log.info("Hủy toàn bộ chia sẻ trên nodeId={}", nodeId);
 
         fsNodeShareUserRepository.deleteByNodeId(nodeId);
 
-        FsShare share = fsShareRepository.findByNodeId(nodeId).orElse(null);
-        if (share != null) {
-            share.setShareMode(FsShare.ShareMode.NONE);
-            share.setIsPublic(false);
-            share.setShareToken(null);
-            share.setSharedUrl(null);
-            share.setPermission(null);
-            share.setPasswordHash(null);
-            share.setIsPasswordProtected(false);
-            share.setStatus(FsShare.ShareStatus.REVOKED);
-            fsShareRepository.save(share);
+        clearShareToRevoked(share);
+        fsShareRepository.save(share);
+
+        if (Boolean.TRUE.equals(node.getIsFolder())) {
+            fsNodeShareUserRepository.deleteAllByDescendantNodes(node.getMaterializedPath(), node.getId());
+            fsShareRepository.revokeAllDescendantShares(node.getMaterializedPath(), node.getId());
         }
     }
 
@@ -247,27 +328,32 @@ public class FsNodeShareService {
         validateNoSelfSharing(callerUserId, userIds);
 
         // Kiểm tra loại trừ lẫn nhau: Đang ở Public link và không có cờ ghi đè
-        if (existingShare != null && (Boolean.TRUE.equals(existingShare.getIsPublic()) || isPublicMode(existingShare.getShareMode())) && !overrideExisting) {
+        if (existingShare != null
+                && existingShare.isExplicitMode()
+                && (Boolean.TRUE.equals(existingShare.getIsPublic()) || isPublicMode(existingShare.getShareMode()))
+                && !overrideExisting) {
             throw new DuplicateResourceException(
                     "Node đang ở chế độ chia sẻ công khai. Không thể đồng thời chia sẻ cho nhóm người dùng. " +
                     "Hãy thu hồi link công khai trước khi chuyển đổi."
             );
         }
 
-        FsShare share =  FsShare.builder().node(node).createdBy(callerUserId)
-                .shareMode(FsShare.ShareMode.USER_GROUP)
-                .isPublic(false)
-                .shareToken(null)
-                .sharedUrl(null)
-                .permission(permissionEntity)
-                .expiresAt(request.getExpiresAt())
-                .status(FsShare.ShareStatus.ACTIVE)
-                .build();
+        FsShare share = (existingShare != null)
+                ? existingShare
+                : FsShare.builder().node(node).createdBy(callerUserId).build();
+        share.setShareMode(FsShare.ShareMode.USER_GROUP);
+        share.setIsPublic(false);
+        ensureShareTokenAndUrl(share);
+        share.setPermission(permissionEntity);
+        share.setExpiresAt(request.getExpiresAt());
+        share.setMaxAccessCount(null);
+        share.setAccessCount(0);
+        share.setStatus(FsShare.ShareStatus.ACTIVE);
 
-        applyPasswordIfProvided(share, request.getPassword());
         FsShare savedShare = fsShareRepository.save(share);
 
         fsNodeShareUserRepository.deleteByNodeId(node.getId());
+        fsNodeShareUserRepository.flush();
         for (UUID uid : new LinkedHashSet<>(userIds)) {
             FsNodeShareUser shareUser = FsNodeShareUser.builder()
                     .node(node)
@@ -278,7 +364,9 @@ public class FsNodeShareService {
             fsNodeShareUserRepository.save(shareUser);
         }
 
-        return buildShareDetailResponse(node, savedShare);
+        FsShare refreshedShare = cascadeResetDescendantOverridesToInheritedIfFolder(node, savedShare);
+        FsShare parentShare = findNearestActiveExplicitAncestorShare(node).orElse(null);
+        return buildShareDetailResponse(node, refreshedShare, refreshedShare, false, parentShare);
     }
 
     private NodeShareDetailResponse configurePublicLinkShare(
@@ -300,78 +388,172 @@ public class FsNodeShareService {
 
         if (overrideExisting && !existingUsers.isEmpty()) {
             fsNodeShareUserRepository.deleteByNodeId(node.getId());
+            fsNodeShareUserRepository.flush();
         }
 
-        FsShare share = (existingShare != null) ? existingShare : FsShare.builder().node(node).createdBy(callerUserId).build();
+        FsShare share = (existingShare != null)
+                ? existingShare
+                : FsShare.builder().node(node).createdBy(callerUserId).build();
+        if (!isPublicMode(share.getShareMode())) {
+            share.setAccessCount(0);
+        }
         share.setShareMode(FsShare.ShareMode.PUBLIC_LINK);
         share.setIsPublic(true);
-        if (share.getShareToken() == null || share.getShareToken().isBlank()) {
-            share.setShareToken(generateUniqueToken());
-        }
-
-        URI publicShareUrl = UriComponentsBuilder.newInstance()
-                .scheme("http")
-                .host(frontendHost)
-                .port(frontendPort)
-                .pathSegment("s", "share")
-                .queryParam("token", List.of(share.getShareToken()))
-                .build()
-                .toUri();
-
-        share.setSharedUrl(publicShareUrl.toString());
+        ensureShareTokenAndUrl(share);
         share.setPermission(permissionEntity);
         share.setExpiresAt(request.getExpiresAt());
         share.setMaxAccessCount(request.getMaxAccessCount());
         share.setStatus(FsShare.ShareStatus.ACTIVE);
 
-        applyPasswordIfProvided(share, request.getPassword());
         FsShare savedShare = fsShareRepository.save(share);
 
-        return buildShareDetailResponse(node, savedShare);
+        FsShare refreshedShare = cascadeResetDescendantOverridesToInheritedIfFolder(node, savedShare);
+        FsShare parentShare = findNearestActiveExplicitAncestorShare(node).orElse(null);
+        return buildShareDetailResponse(node, refreshedShare, refreshedShare, false, parentShare);
     }
 
-    public void applyPassword(FsShare share, String password) {
-        applyPasswordIfProvided(share, password);
-    }
-
-    public void applyPasswordIfProvided(FsShare share, String password) {
-        if (password != null) {
-            String trimmed = password.trim();
-            if (!trimmed.isEmpty()) {
-                if (trimmed.length() < 6 || trimmed.length() > 100) {
-                    throw new BadRequestException("Mật khẩu bảo vệ phải có độ dài từ 6 đến 100 ký tự");
-                }
-                share.setPasswordHash(passwordEncoder.encode(trimmed));
-                share.setIsPasswordProtected(true);
-            } else {
-                share.setPasswordHash(null);
-                share.setIsPasswordProtected(false);
-            }
-        } else if (share.getIsPasswordProtected() == null) {
-            share.setIsPasswordProtected(false);
+    private FsShare cascadeResetDescendantOverridesToInheritedIfFolder(FsNode node, FsShare savedShare) {
+        if (!Boolean.TRUE.equals(node.getIsFolder())
+                || node.getMaterializedPath() == null
+                || node.getMaterializedPath().isBlank()) {
+            return savedShare;
         }
+        fsNodeShareUserRepository.deleteAllByDescendantNodes(node.getMaterializedPath(), node.getId());
+        fsShareRepository.resetDescendantExplicitSharesToInherited(node.getMaterializedPath(), node.getId());
+        return fsShareRepository.findByNodeId(node.getId()).orElse(savedShare);
+    }
+
+    private void clearShareToRevoked(FsShare share) {
+        share.setShareMode(FsShare.ShareMode.NONE);
+        share.setIsPublic(false);
+        share.setShareToken(null);
+        share.setSharedUrl(null);
+        share.setPermission(null);
+        share.setExpiresAt(null);
+        share.setMaxAccessCount(null);
+        share.setAccessCount(0);
+        share.setStatus(FsShare.ShareStatus.REVOKED);
+    }
+
+    private FsShare ensureInheritedShareRecord(FsNode node, UUID callerUserId, FsShare ownShare) {
+        boolean needsSave = false;
+        FsShare target = ownShare;
+        if (target == null) {
+            target = FsShare.builder()
+                    .node(node)
+                    .createdBy(callerUserId)
+                    .shareMode(FsShare.ShareMode.INHERITED)
+                    .isPublic(false)
+                    .status(FsShare.ShareStatus.ACTIVE)
+                    .accessCount(0)
+                    .build();
+            needsSave = true;
+        } else {
+            if (target.getShareMode() != FsShare.ShareMode.INHERITED) {
+                target.setShareMode(FsShare.ShareMode.INHERITED);
+                needsSave = true;
+            }
+            if (Boolean.TRUE.equals(target.getIsPublic())) {
+                target.setIsPublic(false);
+                needsSave = true;
+            }
+            if (target.getStatus() != FsShare.ShareStatus.ACTIVE) {
+                target.setStatus(FsShare.ShareStatus.ACTIVE);
+                needsSave = true;
+            }
+            if (target.getPermission() != null) {
+                target.setPermission(null);
+                needsSave = true;
+            }
+            if (target.getExpiresAt() != null) {
+                target.setExpiresAt(null);
+                needsSave = true;
+            }
+            if (target.getMaxAccessCount() != null) {
+                target.setMaxAccessCount(null);
+                needsSave = true;
+            }
+        }
+
+        if (target.getShareToken() == null || target.getShareToken().isBlank()
+                || target.getSharedUrl() == null || target.getSharedUrl().isBlank()) {
+            ensureShareTokenAndUrl(target);
+            needsSave = true;
+        }
+
+        return needsSave ? fsShareRepository.save(target) : target;
+    }
+
+    // Tìm node tổ tiên nào mới là node tạo link chia sẻ ban đầu, không loại trừ node được duyệt chưa có link chia sẻ, duyệt toàn bộ đến root
+    private Optional<FsShare> findNearestActiveExplicitAncestorShare(FsNode node) {
+        // Duyệt trực tiếp bằng ltree trong database
+        return fsShareRepository.findNearestActiveExplicitAncestorShare(node.getMaterializedPath(), node.getId());
+    }
+
+    private NodeShareDetailResponse buildPrivateDetailResponse(FsNode node) {
+        return NodeShareDetailResponse.builder()
+                .nodeId(node.getId())
+                .nodeName(node.getName())
+                .isFolder(node.getIsFolder())
+                .shareMode(MODE_PRIVATE)
+                .permission(null)
+                .isInherited(false)
+                .hasParentShare(false)
+                .users(Collections.emptyList())
+                .build();
+    }
+
+    private void ensureShareTokenAndUrl(FsShare share) {
+        if (share.getShareToken() == null || share.getShareToken().isBlank()) {
+            share.setShareToken(generateUniqueToken());
+        }
+        String host = (frontendHost != null && !frontendHost.isBlank()) ? frontendHost : "localhost";
+        UriComponentsBuilder uriBuilder = UriComponentsBuilder.newInstance()
+                .scheme("http")
+                .host(host);
+        if (frontendPort > 0 && frontendPort != 80 && frontendPort != 443) {
+            uriBuilder.port(frontendPort);
+        }
+        URI shareUrl = uriBuilder
+                .path("/")
+                .queryParam("share", share.getShareToken())
+                .build()
+                .toUri();
+        share.setSharedUrl(shareUrl.toString());
     }
 
     private NodeShareDetailResponse buildShareDetailResponse(FsNode node, FsShare share) {
-        String permCode = (share.getPermission() != null && share.getPermission().getCode() != null)
-                ? share.getPermission().getCode().name()
+        return buildShareDetailResponse(node, share, share, false, null);
+    }
+
+    private NodeShareDetailResponse buildShareDetailResponse(
+            FsNode linkNode,
+            FsShare linkShare,
+            FsShare policyShare,
+            boolean inherited,
+            FsShare parentShare
+    ) {
+        String permCode = (policyShare.getPermission() != null && policyShare.getPermission().getCode() != null)
+                ? policyShare.getPermission().getCode().name()
                 : null;
 
-        String modeName = (share.getShareMode() != null) ? share.getShareMode().name() : MODE_PRIVATE;
-        if (isGroupMode(share.getShareMode())) {
+        String modeName = (policyShare.getShareMode() != null) ? policyShare.getShareMode().name() : MODE_PRIVATE;
+        if (isGroupMode(policyShare.getShareMode())) {
             modeName = MODE_USER_GROUP;
-        } else if (isPublicMode(share.getShareMode())) {
+        } else if (isPublicMode(policyShare.getShareMode())) {
             modeName = MODE_PUBLIC_LINK;
         }
 
         List<SharedUserItemResponse> users = Collections.emptyList();
-        if (isGroupMode(share.getShareMode())) {
-            List<FsNodeShareUser> shareUsers = fsNodeShareUserRepository.findByNodeId(node.getId());
+        if (isGroupMode(policyShare.getShareMode()) && policyShare.getNode() != null) {
+            List<FsNodeShareUser> shareUsers = fsNodeShareUserRepository.findByNodeId(policyShare.getNode().getId());
             users = shareUsers.stream().map(u -> {
                 String username = null;
                 Optional<FsUser> fsUserOpt = fsUserRepository.findById(u.getUserId());
                 if (fsUserOpt.isPresent() && fsUserOpt.get().getStoragePrefix() != null) {
-                    username = fsUserOpt.get().getStoragePrefix().replaceFirst("^users/", "");
+                    username = fsUserOpt.get().getStoragePrefix()
+                            .replaceFirst("^users/", "")
+                            .replaceFirst("/$", "");
                 }
                 return SharedUserItemResponse.builder()
                         .userId(u.getUserId())
@@ -382,22 +564,30 @@ public class FsNodeShareService {
             }).collect(Collectors.toList());
         }
 
+        FsNode inheritedSourceNode = (inherited && parentShare != null) ? parentShare.getNode() : null;
+        FsNode parentSourceNode = (parentShare != null) ? parentShare.getNode() : null;
+
         return NodeShareDetailResponse.builder()
-                .nodeId(node.getId())
-                .nodeName(node.getName())
-                .isFolder(node.getIsFolder())
+                .nodeId(linkNode.getId())
+                .nodeName(linkNode.getName())
+                .isFolder(linkNode.getIsFolder())
                 .shareMode(modeName)
                 .permission(permCode)
-                .isPasswordProtected(Boolean.TRUE.equals(share.getIsPasswordProtected()))
-                .sharedUrl(share.getSharedUrl())
-                .shareToken(share.getShareToken())
-                .expiresAt(share.getExpiresAt())
-                .maxAccessCount(share.getMaxAccessCount())
-                .accessCount(share.getAccessCount())
-                .status(share.getStatus() != null ? share.getStatus().name() : null)
+                .sharedUrl(linkShare.getSharedUrl())
+                .shareToken(linkShare.getShareToken())
+                .expiresAt(policyShare.getExpiresAt())
+                .maxAccessCount(policyShare.getMaxAccessCount())
+                .accessCount(policyShare.getAccessCount())
+                .status(policyShare.getStatus() != null ? policyShare.getStatus().name() : null)
+                .isInherited(inherited)
+                .inheritedFromNodeId(inheritedSourceNode != null ? inheritedSourceNode.getId() : null)
+                .inheritedFromNodeName(inheritedSourceNode != null ? inheritedSourceNode.getName() : null)
+                .hasParentShare(parentSourceNode != null)
+                .parentShareNodeId(parentSourceNode != null ? parentSourceNode.getId() : null)
+                .parentShareNodeName(parentSourceNode != null ? parentSourceNode.getName() : null)
                 .users(users)
-                .createdAt(share.getCreatedAt())
-                .updatedAt(share.getUpdatedAt())
+                .createdAt(linkShare.getCreatedAt())
+                .updatedAt(linkShare.getUpdatedAt())
                 .build();
     }
 

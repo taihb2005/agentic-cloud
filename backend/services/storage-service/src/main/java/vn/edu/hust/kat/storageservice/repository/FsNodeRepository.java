@@ -47,7 +47,21 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
 
     Optional<FsNode> findByS3ObjectKeyAndNodeStatus(String s3ObjectKey, FsNode.Status nodeStatus);
 
-    @Query("SELECT n FROM FsNode n WHERE n.user.id = :userId AND n.isStarred = true AND n.deletedAt IS NULL AND (n.nodeStatus IS NULL OR n.nodeStatus != 'DELETED')")
+    @Query(value = """
+       SELECT n.* FROM fs_nodes n
+       WHERE n.user_id = :userId 
+          AND n.is_starred = true 
+          AND n.deleted_at IS NULL 
+          AND (n.node_status IS NULL OR n.node_status != 'DELETED')
+       """,
+            countQuery = """
+        SELECT count(*) FROM fs_nodes n
+        WHERE n.user_id = :userId
+          AND n.is_starred = true
+          AND n.deleted_at IS NULL
+          AND (n.node_status IS NULL OR n.node_status != 'DELETED')
+        """,
+            nativeQuery = true)
     Page<FsNode> findStarredNodes(@Param("userId") UUID userId, Pageable pageable);
 
     void deleteById(@NonNull Long id);
@@ -360,6 +374,22 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
         WHERE user_id = :userId
     """, nativeQuery = true)
     List<FsNode> findAllByUserId(@Param("userId") UUID userId);
+
+    @Query(value = """
+        SELECT * FROM fs_nodes
+        WHERE user_id = :ownerId
+          AND path <@ CAST(:folderPath AS ltree)
+          AND deleted_at IS NULL
+          AND (
+              (is_folder = true AND (node_status IS NULL OR node_status = 'ACTIVE'))
+              OR (is_folder = false AND node_status = 'ACTIVE')
+          )
+        ORDER BY nlevel(path) ASC, is_folder DESC, name ASC
+        """, nativeQuery = true)
+    List<FsNode> findActiveSubtreeByPath(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderPath") String folderPath
+    );
 
     @Query(value = """
         SELECT DISTINCT s3_object_key

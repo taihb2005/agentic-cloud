@@ -89,7 +89,8 @@ class FsNodeShareControllerTest {
                 .isFolder(true)
                 .shareMode("USER_GROUP")
                 .permission("VIEW")
-                .isPasswordProtected(false)
+                .shareToken("tok_user_group")
+                .sharedUrl("http://localhost:5000/?share=tok_user_group")
                 .users(List.of(SharedUserItemResponse.builder()
                         .userId(UUID.randomUUID())
                         .username("bob")
@@ -119,7 +120,7 @@ class FsNodeShareControllerTest {
                 .isFolder(true)
                 .shareMode("USER_GROUP")
                 .permission("VIEW")
-                .isPasswordProtected(false)
+                .shareToken("tok_user_group")
                 .build();
 
         when(fsNodeShareService.getShareDetail(ownerId, nodeId)).thenReturn(response);

@@ -1,3 +1,8 @@
+name: agentic-cloud-platform
+
+include:
+  - ../backend/docker/docker-compose.network.yml
+
 services:
   frontend:
     build:
@@ -5,9 +10,12 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_GATEWAY_URL: ${VITE_API_GATEWAY_URL}
+        VITE_MINIO_ENDPOINT: ${VITE_MINIO_ENDPOINT}
     container_name: agentic-cloud-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
       - PORT=3000
+    networks:
+      - frontend-net

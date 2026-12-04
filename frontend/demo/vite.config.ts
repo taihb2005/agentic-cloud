@@ -19,10 +19,16 @@ export default defineConfig({
 		tsconfigPaths: true
 	},
 	server: {
-		host: '127.0.0.1'
+		host: '127.0.0.1',
+		allowedHosts: ['msi.taildfa2d9.ts.net']
 	},
 	build: {
 		outDir: 'dist',
 		emptyOutDir: true
-	}
+	},
+	preview: {
+		host: true,
+		port: 5173,
+		allowedHosts: ['msi.taildfa2d9.ts.net'],
+ 	 },
 })

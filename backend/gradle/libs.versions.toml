@@ -27,7 +27,8 @@ minio = "9.0.3"
 hypersistence-utils = "3.16.0"
 junit-bom = "5.10.0"
 jakarta-annotation = "3.0.0"
-langchain4j = "0.36.2"
+langchain4j = "1.24.1"
+langchain4j-beta34 = "1.24.1-beta34"
 gson = "2.11.0"
 
 
@@ -53,7 +54,8 @@ spring-boot-devtools = { module = "org.springframework.boot:spring-boot-devtools
 langchain4j-core = { module = "dev.langchain4j:langchain4j-core", version.ref = "langchain4j" }
 langchain4j = { module = "dev.langchain4j:langchain4j", version.ref = "langchain4j" }
 langchain4j-open-ai = { module = "dev.langchain4j:langchain4j-open-ai", version.ref = "langchain4j" }
-langchain4j-pgvector = { module = "dev.langchain4j:langchain4j-pgvector", version.ref = "langchain4j" }
+langchain4j-pgvector = { module = "dev.langchain4j:langchain4j-pgvector", version.ref = "langchain4j-beta34" }
+langchain4j-skills = { module = "dev.langchain4j:langchain4j-skills", version.ref = "langchain4j-beta34" }
 
 # ── Spring gRPC (native in Spring Boot 4.1) ─────────────────────────────────
 spring-boot-starter-grpc-server = { module = "org.springframework.boot:spring-boot-starter-grpc-server" }

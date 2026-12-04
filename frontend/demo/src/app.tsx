@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Cloud } from 'lucide-react'
 import {
 	FileBrowser,
 	FileBrowserAdapterError,
@@ -162,9 +163,10 @@ export function App() {
 						<button
 							type="button"
 							onClick={() => setView('agentic')}
-							className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+							className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
 						>
-							☁️ Kết nối Agentic Cloud
+							<Cloud className="size-3.5" />
+							<span>Kết nối Agentic Cloud</span>
 						</button>
 						<select
 							aria-label="Chế độ thử nghiệm"

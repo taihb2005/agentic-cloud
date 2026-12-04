@@ -24,13 +24,16 @@ import vn.edu.hust.kat.storageservice.dto.request.MoveNodeRequest;
 import vn.edu.hust.kat.storageservice.dto.request.UpdateNodeRequest;
 import vn.edu.hust.kat.storageservice.dto.response.*;
 import vn.edu.hust.kat.storageservice.entity.FsNode;
+import vn.edu.hust.kat.storageservice.entity.FsShare;
 import vn.edu.hust.kat.storageservice.entity.FsUser;
 import vn.edu.hust.kat.storageservice.repository.FsNodeRepository;
+import vn.edu.hust.kat.storageservice.repository.FsShareRepository;
 import vn.edu.hust.kat.storageservice.utils.Constants;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,6 +43,7 @@ import java.util.UUID;
 public class FsNodeService {
 
     private final FsNodeRepository fsNodeRepository;
+    private final FsShareRepository fsShareRepository;
 
     @Transactional(readOnly = true)
     public Optional<FsNode> findRootNodeByUserId(UUID userId) {
@@ -166,7 +170,7 @@ public class FsNodeService {
         }
         int pageNumber = Math.max(0, page);
         int pageSize = size > 0 ? size : 20;
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(pageNumber, pageSize, parseSort(sorts));
+        Pageable pageable = PageRequest.of(pageNumber, pageSize, parseSort(sorts));
         Page<FsNode> pageResult = fsNodeRepository.findStarredNodes(userId, pageable);
         return PagedResponse.from(pageResult.map(NodeResponse::from));
     }
@@ -242,6 +246,7 @@ public class FsNodeService {
 
         Long dstNodeId = dstNode.getId();
         String dstNodePath = dstNode.getMaterializedPath();
+        Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
 
         String resultParentId =
                 dstNode.getParent() == null
@@ -302,6 +307,17 @@ public class FsNodeService {
                     );
 
                     continue;
+                }
+
+                /*
+                 * Dọn các lazy link INHERITED cũ nếu di chuyển sang phạm vi chia sẻ khác
+                 */
+                Long srcShareRootId = resolveActiveExplicitShareRootNodeId(srcNode, false);
+                if (fsShareRepository != null
+                        && srcNodePath != null
+                        && !srcNodePath.isBlank()
+                        && !Objects.equals(srcShareRootId, dstShareRootId)) {
+                    fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
                 }
 
                 /*
@@ -384,6 +400,15 @@ public class FsNodeService {
         }
 
         try {
+            Long srcShareRootId = resolveActiveExplicitShareRootNodeId(srcNode, false);
+            Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
+            if (fsShareRepository != null
+                    && srcNodePath != null
+                    && !srcNodePath.isBlank()
+                    && !Objects.equals(srcShareRootId, dstShareRootId)) {
+                fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
+            }
+
             if (Boolean.TRUE.equals(srcNode.getIsFolder())) {
                 int affected = fsNodeRepository.moveFolderAndDescendents(srcNodeId, dstNodeId, srcNodePath, dstNodePath);
                 log.info("Di chuyển thư mục từ {} đến {} thành công, có {} dòng ảnh hưởng", srcNodeId, dstNodeId, affected);
@@ -714,5 +739,28 @@ public class FsNodeService {
                 .build();
 
         return fsNodeRepository.save(childNode);
+    }
+
+    private Long resolveActiveExplicitShareRootNodeId(FsNode node, boolean includeSelf) {
+        if (fsShareRepository == null || node == null) {
+            return null;
+        }
+        if (includeSelf && node.getId() != null) {
+            Optional<FsShare> selfShareOpt = fsShareRepository.findByNodeId(node.getId());
+            if (selfShareOpt.isPresent()) {
+                FsShare selfShare = selfShareOpt.get();
+                if (selfShare.isExplicitMode()
+                        && selfShare.getStatus() == FsShare.ShareStatus.ACTIVE
+                        && !selfShare.isExpiredAt(LocalDateTime.now())) {
+                    return node.getId();
+                }
+            }
+        }
+        if (node.getMaterializedPath() != null && !node.getMaterializedPath().isBlank() && node.getId() != null) {
+            return fsShareRepository.findNearestActiveExplicitAncestorShare(node.getMaterializedPath(), node.getId())
+                    .map(s -> s.getNode() != null ? s.getNode().getId() : null)
+                    .orElse(null);
+        }
+        return null;
     }
 }

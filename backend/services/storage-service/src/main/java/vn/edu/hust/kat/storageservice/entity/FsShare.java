@@ -45,12 +45,6 @@ public class FsShare {
     @Column(name = "share_token", length = 64, unique = true)
     private String shareToken;
 
-    @Column(name = "is_password_protected", nullable = false)
-    private Boolean isPasswordProtected;
-
-    @Column(name = "password_hash")
-    private String passwordHash;
-
     @Column(name = "is_public", nullable = false)
     private Boolean isPublic;
 
@@ -81,7 +75,6 @@ public class FsShare {
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (updatedAt == null) updatedAt = LocalDateTime.now();
         if (isPublic == null) isPublic = false;
-        if (isPasswordProtected == null) isPasswordProtected = false;
         if (accessCount == null) accessCount = 0;
         if (status == null) status = ShareStatus.NONE;
         if (shareMode == null) shareMode = ShareMode.NONE;
@@ -92,11 +85,32 @@ public class FsShare {
         updatedAt = LocalDateTime.now();
     }
 
+    @Transient
+    public boolean isExplicitMode() {
+        return shareMode == ShareMode.PUBLIC
+                || shareMode == ShareMode.PUBLIC_LINK
+                || shareMode == ShareMode.GROUP
+                || shareMode == ShareMode.USER_GROUP;
+    }
+
+    @Transient
+    public boolean isInheritedMode() {
+        return shareMode == ShareMode.INHERITED;
+    }
+
+    @Transient
+    public boolean isExpiredAt(LocalDateTime now) {
+        if (status == ShareStatus.EXPIRED) {
+            return true;
+        }
+        return expiresAt != null && now != null && now.isAfter(expiresAt);
+    }
+
     public enum ShareStatus {
         NONE, ACTIVE, EXPIRED, REVOKED
     }
 
     public enum ShareMode {
-        NONE, GROUP, USER_GROUP, PUBLIC, PUBLIC_LINK
+        NONE, GROUP, USER_GROUP, PUBLIC, PUBLIC_LINK, INHERITED
     }
 }

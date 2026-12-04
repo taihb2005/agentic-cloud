@@ -29,7 +29,7 @@ public class StorageGrpcClient {
 
         try {
             GetUserStorageResponse response = storageStub
-                    .withDeadlineAfter(2, TimeUnit.SECONDS)
+                    .withDeadlineAfter(5, TimeUnit.SECONDS)
                     .getUserStorage(request);
 
             return mapToResponse(response);

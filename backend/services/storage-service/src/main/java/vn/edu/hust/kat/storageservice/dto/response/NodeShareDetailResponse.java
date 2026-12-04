@@ -31,9 +31,6 @@ public class NodeShareDetailResponse {
     @JsonProperty("permission")
     private String permission;
 
-    @JsonProperty("is_password_protected")
-    private Boolean isPasswordProtected;
-
     @JsonProperty("shared_url")
     private String sharedUrl;
 
@@ -51,6 +48,24 @@ public class NodeShareDetailResponse {
 
     @JsonProperty("status")
     private String status;
+
+    @JsonProperty("is_inherited")
+    private Boolean isInherited;
+
+    @JsonProperty("inherited_from_node_id")
+    private Long inheritedFromNodeId;
+
+    @JsonProperty("inherited_from_node_name")
+    private String inheritedFromNodeName;
+
+    @JsonProperty("has_parent_share")
+    private Boolean hasParentShare;
+
+    @JsonProperty("parent_share_node_id")
+    private Long parentShareNodeId;
+
+    @JsonProperty("parent_share_node_name")
+    private String parentShareNodeName;
 
     @Builder.Default
     @JsonProperty("users")

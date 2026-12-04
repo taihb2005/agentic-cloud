@@ -25,4 +25,8 @@ public class ChatRequest {
     @JsonProperty("confirmation_token")
     @JsonAlias({"confirmationToken"})
     private String confirmationToken;
+
+    @JsonProperty("request_id")
+    @JsonAlias({"requestId"})
+    private String requestId;
 }

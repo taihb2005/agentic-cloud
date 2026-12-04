@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { Cloud, Eye, EyeOff, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo }) => {
@@ -30,44 +30,48 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 	}
 
 	return (
-		<div className="flex min-h-[480px] w-full max-w-md flex-col justify-center rounded-2xl border border-gray-200 bg-white p-8 shadow-xl dark:border-neutral-800 dark:bg-neutral-900">
+		<div className="flex w-full max-w-md flex-col justify-center rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-8 shadow-sm">
 			<div className="mb-6 text-center">
-				<div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-2xl text-white shadow-lg shadow-indigo-500/30">
-					☁️
+				<div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--fb-accent)] text-white">
+					<Cloud className="size-6" />
 				</div>
-				<h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+				<h1 className="text-2xl font-bold tracking-tight text-[var(--fb-text)]">
 					Agentic Cloud Storage
-				</h2>
-				<p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">
+				</h1>
+				<p className="mt-1 text-sm text-[var(--fb-muted)]">
 					{mode === 'login' ? 'Đăng nhập vào tài khoản lưu trữ đám mây' : 'Tạo tài khoản lưu trữ mới'}
 				</p>
 			</div>
 
-			<div className="mb-6 flex rounded-xl bg-gray-100 p-1 dark:bg-neutral-800">
+			<div role="tablist" aria-label="Chế độ xác thực" className="mb-6 flex rounded-xl bg-[var(--fb-surface-2)] p-1">
 				<button
 					type="button"
+					role="tab"
+					aria-selected={mode === 'login'}
 					onClick={() => {
 						setMode('login')
 						setLocalError(null)
 					}}
-					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-all ${
+					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] ${
 						mode === 'login'
-							? 'bg-white text-indigo-600 shadow-sm dark:bg-neutral-700 dark:text-white'
-							: 'text-gray-500 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-white'
+							? 'bg-[var(--fb-surface)] text-[var(--fb-accent)] shadow-2xs'
+							: 'text-[var(--fb-muted)] hover:text-[var(--fb-text)]'
 					}`}
 				>
 					Đăng nhập
 				</button>
 				<button
 					type="button"
+					role="tab"
+					aria-selected={mode === 'register'}
 					onClick={() => {
 						setMode('register')
 						setLocalError(null)
 					}}
-					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-all ${
+					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] ${
 						mode === 'register'
-							? 'bg-white text-indigo-600 shadow-sm dark:bg-neutral-700 dark:text-white'
-							: 'text-gray-500 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-white'
+							? 'bg-[var(--fb-surface)] text-[var(--fb-accent)] shadow-2xs'
+							: 'text-[var(--fb-muted)] hover:text-[var(--fb-text)]'
 					}`}
 				>
 					Đăng ký
@@ -75,60 +79,66 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 			</div>
 
 			{(localError || error) && (
-				<div className="mb-4 rounded-xl bg-rose-50 p-3.5 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+				<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
 					{localError || error}
 				</div>
 			)}
 
 			<form onSubmit={handleSubmit} className="space-y-4">
 				<div>
-					<label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-neutral-300">
+					<label htmlFor="auth-username" className="block text-xs font-semibold text-[var(--fb-text)]">
 						Tên đăng nhập
 					</label>
 					<input
+						id="auth-username"
 						type="text"
+						autoComplete="username"
 						value={username}
 						onChange={(e) => setUsername(e.target.value)}
 						required
-						className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+						className="mt-1.5 w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
 						placeholder="Tên đăng nhập"
 					/>
 				</div>
 
 				{mode === 'register' && (
 					<div>
-						<label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-neutral-300">
+						<label htmlFor="auth-email" className="block text-xs font-semibold text-[var(--fb-text)]">
 							Email
 						</label>
 						<input
+							id="auth-email"
 							type="email"
+							autoComplete="email"
 							value={email}
 							onChange={(e) => setEmail(e.target.value)}
 							required
-							className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+							className="mt-1.5 w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
 							placeholder="Địa chỉ email"
 						/>
 					</div>
 				)}
 
 				<div>
-					<label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-neutral-300">
+					<label htmlFor="auth-password" className="block text-xs font-semibold text-[var(--fb-text)]">
 						Mật khẩu
 					</label>
 					<div className="relative mt-1.5">
 						<input
+							id="auth-password"
 							type={showPassword ? 'text' : 'password'}
+							autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
 							required
 							minLength={6}
-							className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-900 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+							className="w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 pr-10 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
 							placeholder="Mật khẩu"
 						/>
 						<button
 							type="button"
 							onClick={() => setShowPassword(!showPassword)}
-							className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-neutral-400 dark:hover:text-neutral-200 transition"
+							className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--fb-muted)] transition-colors hover:text-[var(--fb-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
 							title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
 							aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
 						>
@@ -140,20 +150,21 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 				<button
 					type="submit"
 					disabled={isSubmitting}
-					className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:opacity-50"
+					className="w-full rounded-xl bg-[var(--fb-accent)] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--fb-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:opacity-50"
 				>
 					{isSubmitting ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
 				</button>
 			</form>
 
 			{onSkipDemo && (
-				<div className="mt-6 border-t border-gray-100 pt-4 text-center dark:border-neutral-800">
+				<div className="mt-6 border-t border-[var(--fb-border)] pt-4 text-center">
 					<button
 						type="button"
 						onClick={onSkipDemo}
-						className="text-xs font-medium text-gray-500 hover:text-indigo-600 dark:text-neutral-400 dark:hover:text-indigo-400"
+						className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--fb-muted)] transition-colors hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
 					>
-						⚡ Tiếp tục xem Demo In-Memory (Không kết nối)
+						<Zap className="size-3.5" />
+						<span>Tiếp tục xem Demo In-Memory (Không kết nối)</span>
 					</button>
 				</div>
 			)}

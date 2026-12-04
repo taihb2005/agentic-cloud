@@ -1,17 +1,111 @@
 import type {
+	AgentChatRequest,
+	AgentChatResponse,
 	ApiResponse,
 	AuthResponseData,
+	CancelAgentChatRequest,
+	CancelAgentChatResponse,
+	ConfirmActionRequest,
+	ConfirmActionResponse,
 	ConfigureShareRequest,
+	ConversationDetailDto,
+	ConversationSummaryDto,
+	DownloadedArchive,
+	NodeResponse,
 	NodeShareDetailResponse,
 	PagedResponse,
 	PresignedDownloadResponse,
-	PublicAccessSessionResponse,
 	PublicShareInfoResponse,
 	SharedWithMeNodeResponse,
+	SpringPageResponse,
+	TurnUndoResponse,
+	UndoActionResponse,
+	UploadUrlsResponse,
 	UserQuotaResponse,
 	UserResponse,
 	UserSearchResponse
 } from './types'
+
+export class ApiRequestError extends Error {
+	readonly status: number
+	readonly code?: number
+
+	constructor(message: string, status: number, code?: number) {
+		super(message)
+		this.name = 'ApiRequestError'
+		this.status = status
+		this.code = code
+	}
+}
+
+/**
+ * Trích xuất tên tệp từ header Content-Disposition (ưu tiên RFC 5987 filename*=UTF-8''...).
+ */
+export function parseContentDispositionFilename(header: string | null, fallbackName: string): string {
+	if (!header) {
+		return fallbackName
+	}
+
+	const utf8Match = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/i.exec(header)
+	if (utf8Match?.[1]) {
+		const raw = utf8Match[1].trim().replace(/^["']|["']$/g, '')
+		try {
+			const decoded = decodeURIComponent(raw).replace(/[/\\]+/g, '_').trim()
+			if (decoded) {
+				return decoded
+			}
+		} catch {
+			// Fall back to standard filename attribute below
+		}
+	}
+
+	const quotedMatch = /filename\s*=\s*"((?:\\"|[^"])*)"/i.exec(header)
+	if (quotedMatch?.[1]) {
+		const unescaped = quotedMatch[1].replace(/\\"/g, '"').replace(/[/\\]+/g, '_').trim()
+		if (unescaped) {
+			return unescaped
+		}
+	}
+
+	const plainMatch = /filename\s*=\s*([^;]+)/i.exec(header)
+	if (plainMatch?.[1]) {
+		const plain = plainMatch[1].trim().replace(/^["']|["']$/g, '').replace(/[/\\]+/g, '_').trim()
+		if (plain) {
+			return plain
+		}
+	}
+
+	return fallbackName
+}
+
+/**
+ * Kích hoạt trình duyệt lưu đối tượng Blob xuống máy với tên tệp chỉ định.
+ */
+export function triggerBlobDownload(blob: Blob, fileName: string): void {
+	if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+		return
+	}
+	const objectUrl = URL.createObjectURL(blob)
+	const anchor = document.createElement('a')
+	anchor.href = objectUrl
+	anchor.download = fileName
+	anchor.rel = 'noopener noreferrer'
+	anchor.style.display = 'none'
+	document.body.appendChild(anchor)
+	anchor.click()
+	anchor.remove()
+	setTimeout(() => {
+		if (typeof URL.revokeObjectURL === 'function') {
+			URL.revokeObjectURL(objectUrl)
+		}
+	}, 1000)
+}
+
+function parseOptionalHeaderInt(value: string | null): number | undefined {
+	if (!value) return undefined
+	const parsed = Number.parseInt(value, 10)
+	return Number.isFinite(parsed) ? parsed : undefined
+}
 
 /**
  * Lấy URL của API Gateway từ biến môi trường .env (Vite / Node) hoặc fallback về http://localhost:8089.
@@ -45,7 +139,7 @@ export function getEnvGatewayUrl(): string {
 export class ApiClient {
 	private baseUrl: string
 	private isRefreshing = false
-	private refreshSubscribers: Array<(token: string) => void> = []
+	private refreshSubscribers: Array<{ resolve: (token: string) => void; reject: (err: unknown) => void }> = []
 
 	constructor(baseUrl?: string) {
 		this.baseUrl = (baseUrl || getEnvGatewayUrl()).replace(/\/$/, '')
@@ -104,12 +198,138 @@ export class ApiClient {
 	}
 
 	private onRefreshed(token: string) {
-		this.refreshSubscribers.forEach((cb) => cb(token))
+		this.refreshSubscribers.forEach((cb) => cb.resolve(token))
 		this.refreshSubscribers = []
 	}
 
-	private addRefreshSubscriber(cb: (token: string) => void) {
+	private onRefreshFailed(err: unknown) {
+		this.refreshSubscribers.forEach((cb) => cb.reject(err))
+		this.refreshSubscribers = []
+	}
+
+	private addRefreshSubscriber(cb: { resolve: (token: string) => void; reject: (err: unknown) => void }) {
 		this.refreshSubscribers.push(cb)
+	}
+
+	private async refreshAccessTokenOrThrow(refreshToken: string): Promise<string> {
+		if (!this.isRefreshing) {
+			this.isRefreshing = true
+			try {
+				const refreshRes = await this.refreshToken(refreshToken)
+				if (refreshRes.success && refreshRes.data?.access_token) {
+					localStorage.setItem('agentic_cloud_access_token', refreshRes.data.access_token)
+					if (refreshRes.data.refresh_token) {
+						localStorage.setItem('agentic_cloud_refresh_token', refreshRes.data.refresh_token)
+					}
+					this.onRefreshed(refreshRes.data.access_token)
+					return refreshRes.data.access_token
+				}
+				this.clearSession()
+				const err = new ApiRequestError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401, 401)
+				this.onRefreshFailed(err)
+				throw err
+			} catch (err) {
+				this.clearSession()
+				this.onRefreshFailed(err)
+				throw err
+			} finally {
+				this.isRefreshing = false
+			}
+		}
+
+		return new Promise<string>((resolve, reject) => {
+			this.addRefreshSubscriber({ resolve, reject })
+		})
+	}
+
+	async downloadBinary(
+		endpoint: string,
+		options: {
+			method?: 'GET' | 'POST'
+			body?: unknown
+			query?: Record<string, string | number | boolean | undefined>
+			extraHeaders?: Record<string, string>
+			skipAuth?: boolean
+			fallbackFileName?: string
+		} = {},
+		isRetry = false
+	): Promise<DownloadedArchive> {
+		const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`
+		let path = cleanEndpoint
+		if (options.query) {
+			const params = new URLSearchParams()
+			Object.entries(options.query).forEach(([key, value]) => {
+				if (value !== undefined && value !== null && value !== '') {
+					params.append(key, String(value))
+				}
+			})
+			const qs = params.toString()
+			if (qs) {
+				path += (path.includes('?') ? '&' : '?') + qs
+			}
+		}
+
+		const url = `${this.baseUrl}${path}`
+		const headers = new Headers(options.extraHeaders || {})
+		const hasBody = options.body !== undefined && options.body !== null
+		if (hasBody && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+			headers.set('Content-Type', 'application/json')
+		}
+
+		if (!options.skipAuth) {
+			const token = this.getAccessToken()
+			if (token && !headers.has('Authorization')) {
+				headers.set('Authorization', `Bearer ${token}`)
+			}
+		}
+
+		const response = await fetch(url, {
+			method: options.method ?? 'GET',
+			body: hasBody
+				? options.body instanceof FormData
+					? options.body
+					: JSON.stringify(options.body)
+				: undefined,
+			headers
+		})
+
+		if (response.status === 401 && !options.skipAuth && !isRetry) {
+			const refreshToken = this.getRefreshToken()
+			if (refreshToken) {
+				const newToken = await this.refreshAccessTokenOrThrow(refreshToken)
+				const nextHeaders = { ...options.extraHeaders, Authorization: `Bearer ${newToken}` }
+				return this.downloadBinary(endpoint, { ...options, extraHeaders: nextHeaders }, true)
+			}
+		}
+
+		const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
+		if (!response.ok || contentType.includes('application/json')) {
+			let errorBody: ApiResponse<unknown> | null = null
+			try {
+				errorBody = (await response.json()) as ApiResponse<unknown>
+			} catch {
+				// Non-json error body
+			}
+			const message =
+				errorBody?.message ||
+				errorBody?.error ||
+				`Tải xuống tệp nén thất bại (${response.status} ${response.statusText})`
+			throw new ApiRequestError(message, response.status, errorBody?.code)
+		}
+
+		const blob = await response.blob()
+		const fileName = parseContentDispositionFilename(
+			response.headers.get('content-disposition'),
+			options.fallbackFileName || 'download.zip'
+		)
+
+		return {
+			blob,
+			fileName,
+			fileCount: parseOptionalHeaderInt(response.headers.get('x-zip-file-count')),
+			totalBytes: parseOptionalHeaderInt(response.headers.get('x-zip-total-bytes')),
+			skippedCount: parseOptionalHeaderInt(response.headers.get('x-zip-skipped-count'))
+		}
 	}
 
 	async request<T>(endpoint: string, options: RequestInit = {}, isRetry = false): Promise<ApiResponse<T>> {
@@ -135,41 +355,9 @@ export class ApiClient {
 		if (response.status === 401 && !isRetry) {
 			const refreshToken = this.getRefreshToken()
 			if (refreshToken) {
-				if (!this.isRefreshing) {
-					this.isRefreshing = true
-					try {
-						const refreshRes = await this.refreshToken(refreshToken)
-						if (refreshRes.success && refreshRes.data?.access_token) {
-							localStorage.setItem('agentic_cloud_access_token', refreshRes.data.access_token)
-							if (refreshRes.data.refresh_token) {
-								localStorage.setItem('agentic_cloud_refresh_token', refreshRes.data.refresh_token)
-							}
-							this.onRefreshed(refreshRes.data.access_token)
-						} else {
-							this.clearSession()
-							throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.')
-						}
-					} catch (err) {
-						this.clearSession()
-						throw err
-					} finally {
-						this.isRefreshing = false
-					}
-				}
-
-				// Wait for refresh to complete
-				return new Promise((resolve, reject) => {
-					this.addRefreshSubscriber(async (newToken) => {
-						try {
-							headers.set('Authorization', `Bearer ${newToken}`)
-							const retryRes = await fetch(url, { ...options, headers })
-							const data = (await retryRes.json()) as ApiResponse<T>
-							resolve(data)
-						} catch (err) {
-							reject(err)
-						}
-					})
-				})
+				const newToken = await this.refreshAccessTokenOrThrow(refreshToken)
+				headers.set('Authorization', `Bearer ${newToken}`)
+				return this.request<T>(endpoint, { ...options, headers }, true)
 			}
 		}
 
@@ -184,7 +372,7 @@ export class ApiClient {
 				errorBody?.message ||
 				errorBody?.error ||
 				`Yêu cầu thất bại với mã trạng thái ${response.status} (${response.statusText})`
-			throw new Error(message)
+			throw new ApiRequestError(message, response.status, errorBody?.code)
 		}
 
 		return (await response.json()) as ApiResponse<T>
@@ -276,7 +464,14 @@ export class ApiClient {
 	}
 
 	async refreshToken(refreshToken: string): Promise<ApiResponse<AuthResponseData>> {
-		return this.post<AuthResponseData>('/api/v1/user-service/auth/refresh', { refresh_token: refreshToken })
+		return this.request<AuthResponseData>(
+			'/api/v1/user-service/auth/refresh',
+			{
+				method: 'POST',
+				body: JSON.stringify({ refresh_token: refreshToken })
+			},
+			true
+		)
 	}
 
 	async getMe(): Promise<ApiResponse<UserResponse>> {
@@ -338,56 +533,96 @@ export class ApiClient {
 		})
 	}
 
-	async unlockNode(nodeId: number | string, password: string): Promise<ApiResponse<{ token?: string }>> {
-		return this.post<{ token?: string }>(`/api/v1/storage-service/nodes/${nodeId}/unlock`, { password })
+	async downloadFolderZip(folderId: number | string): Promise<DownloadedArchive> {
+		return this.downloadBinary(`/api/v1/storage-service/nodes/folders/${folderId}/download`, {
+			method: 'GET',
+			fallbackFileName: `folder-${folderId}.zip`
+		})
 	}
 
-	// ==================== Public Link APIs ====================
+	async downloadNodesZip(nodeIds: Array<number | string>, archiveName?: string): Promise<DownloadedArchive> {
+		return this.downloadBinary('/api/v1/storage-service/files/download-zip', {
+			method: 'POST',
+			body: {
+				node_ids: nodeIds.map(String),
+				...(archiveName ? { archive_name: archiveName } : {})
+			},
+			fallbackFileName: archiveName ? `${archiveName.replace(/\.zip$/i, '')}.zip` : 'download.zip'
+		})
+	}
+
+	// ==================== Share Link APIs ====================
 
 	async getPublicShareInfo(shareToken: string): Promise<ApiResponse<PublicShareInfoResponse>> {
-		return this.get<PublicShareInfoResponse>(`/api/v1/storage-service/shares/public/${shareToken}`)
-	}
-
-	async accessPublicShare(shareToken: string, password?: string): Promise<ApiResponse<PublicAccessSessionResponse>> {
-		return this.post<PublicAccessSessionResponse>(
-			`/api/v1/storage-service/shares/public/${shareToken}/access`,
-			password ? { password } : {}
-		)
+		return this.get<PublicShareInfoResponse>(`/api/v1/storage-service/shares/${shareToken}`)
 	}
 
 	async getPublicShareNodes(
 		shareToken: string,
-		parentId?: string,
-		shareAccessToken?: string
-	): Promise<ApiResponse<PagedResponse<import('./types').NodeResponse>>> {
-		const headers: Record<string, string> = {}
-		if (shareAccessToken) {
-			headers['X-Share-Access-Token'] = shareAccessToken
-		}
-		return this.get<PagedResponse<import('./types').NodeResponse>>(
-			`/api/v1/storage-service/shares/public/${shareToken}/nodes`,
-			parentId ? { parent_id: parentId } : undefined,
-			headers
+		parentId?: string
+	): Promise<ApiResponse<PagedResponse<NodeResponse>>> {
+		return this.get<PagedResponse<NodeResponse>>(
+			`/api/v1/storage-service/shares/${shareToken}/nodes`,
+			parentId ? { parent_id: parentId } : undefined
 		)
 	}
 
 	async getPublicDownloadUrl(
 		shareToken: string,
-		nodeId: number | string,
-		shareAccessToken?: string
+		nodeId?: number | string
 	): Promise<ApiResponse<PresignedDownloadResponse>> {
 		const headers: Record<string, string> = {
 			'Content-Disposition': 'attachment',
 			'X-Download': 'true'
 		}
-		if (shareAccessToken) {
-			headers['X-Share-Access-Token'] = shareAccessToken
-		}
 		return this.post<PresignedDownloadResponse>(
-			`/api/v1/storage-service/shares/public/${shareToken}/download-url`,
-			{ node_id: Number(nodeId) },
+			`/api/v1/storage-service/shares/${shareToken}/download`,
+			nodeId !== undefined && nodeId !== null ? { node_id: Number(nodeId) } : {},
 			headers
 		)
+	}
+
+	async downloadPublicFolderZip(shareToken: string, nodeId?: number | string): Promise<DownloadedArchive> {
+		return this.downloadBinary(`/api/v1/storage-service/shares/${shareToken}/download-folder`, {
+			method: 'GET',
+			query: nodeId !== undefined && nodeId !== null ? { node_id: nodeId } : undefined,
+			fallbackFileName: 'shared-folder.zip'
+		})
+	}
+
+	async downloadPublicNodesZip(
+		shareToken: string,
+		nodeIds?: Array<number | string>,
+		archiveName?: string
+	): Promise<DownloadedArchive> {
+		return this.downloadBinary(`/api/v1/storage-service/shares/${shareToken}/download-zip`, {
+			method: 'POST',
+			body: {
+				...(nodeIds && nodeIds.length > 0 ? { node_ids: nodeIds.map(String) } : {}),
+				...(archiveName ? { archive_name: archiveName } : {})
+			},
+			fallbackFileName: archiveName ? `${archiveName.replace(/\.zip$/i, '')}.zip` : 'download.zip'
+		})
+	}
+
+	async createSharedFolder(
+		shareToken: string,
+		name: string,
+		parentId?: number | string
+	): Promise<ApiResponse<NodeResponse>> {
+		return this.post<NodeResponse>(`/api/v1/storage-service/shares/${shareToken}/nodes/folders`, {
+			name,
+			...(parentId !== undefined && parentId !== null ? { parent_id: String(parentId) } : {})
+		})
+	}
+
+	async getSharedUploadUrls(
+		shareToken: string,
+		files: Array<{ name: string; size: number; hash: string; mime_type?: string; parent_id?: string }>
+	): Promise<ApiResponse<UploadUrlsResponse>> {
+		return this.post<UploadUrlsResponse>(`/api/v1/storage-service/shares/${shareToken}/files/upload-urls`, {
+			files
+		})
 	}
 
 	// ==================== Storage Service: Trash, Move, Star APIs ====================
@@ -412,7 +647,7 @@ export class ApiClient {
 	}
 
 	async restoreTrash(nodeIds: string[]): Promise<ApiResponse<unknown>> {
-		return this.post('/api/v1/storage-service/trash/restore', { node_ids: nodeIds })
+		return this.post('/api/v1/storage-service/nodes/trash/restore', { node_ids: nodeIds })
 	}
 
 	async permanentDeleteTrash(nodeIds?: string[]): Promise<ApiResponse<unknown>> {
@@ -429,6 +664,73 @@ export class ApiClient {
 
 	async toggleStar(nodeId: string | number, starred: boolean): Promise<ApiResponse<import('./types').NodeResponse>> {
 		return this.patch<import('./types').NodeResponse>(`/api/v1/storage-service/nodes/${nodeId}`, { starred })
+	}
+
+	// ==================== Agent Service APIs ====================
+
+	async chatWithAgent(
+		payload: AgentChatRequest,
+		options?: { signal?: AbortSignal }
+	): Promise<ApiResponse<AgentChatResponse>> {
+		return this.request<AgentChatResponse>('/api/v1/agent-service/agent/chat', {
+			method: 'POST',
+			body: JSON.stringify(payload),
+			signal: options?.signal
+		})
+	}
+
+	async cancelAgentChat(payload: CancelAgentChatRequest): Promise<ApiResponse<CancelAgentChatResponse>> {
+		return this.post<CancelAgentChatResponse>('/api/v1/agent-service/agent/chat/cancel', payload)
+	}
+
+	async confirmAgentAction(payload: ConfirmActionRequest): Promise<ApiResponse<ConfirmActionResponse>> {
+		return this.post<ConfirmActionResponse>('/api/v1/agent-service/agent/actions/confirm', payload)
+	}
+
+	async listConversations(
+		page = 0,
+		size = 30
+	): Promise<ApiResponse<SpringPageResponse<ConversationSummaryDto>>> {
+		return this.get<SpringPageResponse<ConversationSummaryDto>>('/api/v1/agent-service/agent/conversations', {
+			page,
+			size
+		})
+	}
+
+	async createConversation(title?: string): Promise<ApiResponse<ConversationSummaryDto>> {
+		return this.post<ConversationSummaryDto>(
+			'/api/v1/agent-service/agent/conversations',
+			title ? { title } : {}
+		)
+	}
+
+	async getConversationDetail(conversationId: string): Promise<ApiResponse<ConversationDetailDto>> {
+		return this.get<ConversationDetailDto>(`/api/v1/agent-service/agent/conversations/${conversationId}`)
+	}
+
+	async updateConversation(
+		conversationId: string,
+		data: { title?: string; status?: string }
+	): Promise<ApiResponse<ConversationSummaryDto>> {
+		return this.patch<ConversationSummaryDto>(`/api/v1/agent-service/agent/conversations/${conversationId}`, data)
+	}
+
+	async deleteConversation(conversationId: string): Promise<ApiResponse<void>> {
+		return this.delete<void>(`/api/v1/agent-service/agent/conversations/${conversationId}`)
+	}
+
+	async undoAgentAction(auditLogId: string): Promise<ApiResponse<UndoActionResponse>> {
+		return this.post<UndoActionResponse>(`/api/v1/agent-service/agent/actions/${auditLogId}/undo`)
+	}
+
+	async undoAgentTurn(
+		conversationId: string,
+		turnId: string,
+		rewind = true
+	): Promise<ApiResponse<TurnUndoResponse>> {
+		return this.post<TurnUndoResponse>(
+			`/api/v1/agent-service/agent/conversations/${conversationId}/turns/${turnId}/undo?rewind=${rewind}`
+		)
 	}
 }
 

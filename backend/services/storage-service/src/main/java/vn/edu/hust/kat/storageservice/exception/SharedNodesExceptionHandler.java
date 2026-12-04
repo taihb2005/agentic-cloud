@@ -9,29 +9,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
-import vn.edu.hust.kat.storageservice.controller.FsNodeAccessController;
-import vn.edu.hust.kat.storageservice.controller.FsNodePasswordController;
 import vn.edu.hust.kat.storageservice.controller.SharedNodesController;
 
 @RestControllerAdvice(assignableTypes = {
-        FsNodeAccessController.class,
-        FsNodePasswordController.class,
         SharedNodesController.class
 })
 @Slf4j
 public class SharedNodesExceptionHandler {
-
-    @ExceptionHandler(InvalidSharePasswordException.class)
-    public ResponseEntity<ApiResponse<Void>> handleInvalidSharePassword(InvalidSharePasswordException ex) {
-        log.warn("Invalid share password: {}", ex.getMessage());
-        ApiResponse<Void> body = ApiResponse.<Void>builder()
-                .success(false)
-                .message(ex.getMessage())
-                .error(ex.getMessage())
-                .code(HttpStatus.UNAUTHORIZED.value())
-                .build();
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
-    }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException ex) {

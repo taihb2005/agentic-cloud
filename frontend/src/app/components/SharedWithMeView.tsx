@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
-import { apiClient } from '../../adapters/agentic-cloud/api-client'
+import { ArrowRight, Download, FileText, Folder, FolderOpen, RefreshCw } from 'lucide-react'
+import { apiClient, triggerBlobDownload } from '../../adapters/agentic-cloud/api-client'
 import { useNotification } from '../context/NotificationContext'
-import type { SharedWithMeNodeResponse } from '../../adapters/agentic-cloud/types'
+import type { DownloadUrlsResponse, SharedWithMeNodeResponse } from '../../adapters/agentic-cloud/types'
 
 function formatBytes(bytes?: number | null): string {
 	if (!bytes || bytes <= 0) return '0 B'
@@ -12,18 +12,15 @@ function formatBytes(bytes?: number | null): string {
 }
 
 export const SharedWithMeView: React.FC<{
-	onOpenNode?: (nodeId: number | string, nodeName: string, isFolder: boolean) => void
-}> = ({ onOpenNode }) => {
+	onOpenShareLink?: (shareToken: string) => void
+}> = ({ onOpenShareLink }) => {
 	const { showToast } = useNotification()
 	const [items, setItems] = useState<SharedWithMeNodeResponse[]>([])
 	const [loading, setLoading] = useState(true)
 	const [error, setError] = useState<string | null>(null)
 	const [searchName, setSearchName] = useState('')
-	const [unlockNodeId, setUnlockNodeId] = useState<number | string | null>(null)
-	const [unlockPassword, setUnlockPassword] = useState('')
-	const [showUnlockPassword, setShowUnlockPassword] = useState(false)
-	const [unlocking, setUnlocking] = useState(false)
-	const [unlockError, setUnlockError] = useState<string | null>(null)
+	const [selectedIds, setSelectedIds] = useState<string[]>([])
+	const [downloadingZip, setDownloadingZip] = useState(false)
 
 	const loadSharedNodes = useCallback(async () => {
 		setLoading(true)
@@ -33,7 +30,10 @@ export const SharedWithMeView: React.FC<{
 				name: searchName.trim() || undefined
 			})
 			if (res.success && res.data) {
-				setItems(res.data.content || [])
+				const loaded = res.data.content || []
+				setItems(loaded)
+				const validIds = new Set(loaded.map((item) => String(item.node_id)))
+				setSelectedIds((prev) => prev.filter((id) => validIds.has(id)))
 			}
 		} catch (err: unknown) {
 			setError(err instanceof Error ? err.message : 'Không thể tải danh sách chia sẻ')
@@ -43,27 +43,21 @@ export const SharedWithMeView: React.FC<{
 	}, [searchName])
 
 	useEffect(() => {
-		loadSharedNodes()
+		void loadSharedNodes()
 	}, [loadSharedNodes])
 
-	const handleUnlock = async (e: React.FormEvent) => {
-		e.preventDefault()
-		if (!unlockNodeId) return
-		setUnlocking(true)
-		setUnlockError(null)
-		try {
-			const res = await apiClient.unlockNode(unlockNodeId, unlockPassword)
-			if (res.success) {
-				setUnlockNodeId(null)
-				setUnlockPassword('')
-				loadSharedNodes()
-			} else {
-				throw new Error(res.message || 'Mật khẩu không chính xác')
-			}
-		} catch (err: unknown) {
-			setUnlockError(err instanceof Error ? err.message : 'Mở khóa thất bại')
-		} finally {
-			setUnlocking(false)
+	const toggleSelect = (nodeId: number | string) => {
+		const key = String(nodeId)
+		setSelectedIds((prev) => (prev.includes(key) ? prev.filter((id) => id !== key) : [...prev, key]))
+	}
+
+	const toggleSelectAll = () => {
+		if (items.length === 0) return
+		const allSelected = items.every((item) => selectedIds.includes(String(item.node_id)))
+		if (allSelected) {
+			setSelectedIds([])
+		} else {
+			setSelectedIds(items.map((item) => String(item.node_id)))
 		}
 	}
 
@@ -73,7 +67,7 @@ export const SharedWithMeView: React.FC<{
 				type: 'info',
 				message: `Bắt đầu tải về "${node.name}"...`
 			})
-			const res = await apiClient.post<import('../../adapters/agentic-cloud/types').DownloadUrlsResponse>(
+			const res = await apiClient.post<DownloadUrlsResponse>(
 				'/api/v1/storage-service/files/download-urls',
 				{ files: [{ node_id: String(node.node_id) }] },
 				{
@@ -103,6 +97,55 @@ export const SharedWithMeView: React.FC<{
 		}
 	}
 
+	const handleDownloadFolder = async (node: SharedWithMeNodeResponse) => {
+		if (downloadingZip) return
+		setDownloadingZip(true)
+		try {
+			showToast({
+				type: 'info',
+				message: `Đang nén và tải thư mục "${node.name}"...`
+			})
+			const archive = await apiClient.downloadFolderZip(node.node_id)
+			triggerBlobDownload(archive.blob, archive.fileName)
+			showToast({
+				type: 'success',
+				message: `Tải xuống hoàn tất: ${archive.fileName}`
+			})
+		} catch (err: unknown) {
+			showToast({
+				type: 'error',
+				message: err instanceof Error ? err.message : 'Tải thư mục thất bại'
+			})
+		} finally {
+			setDownloadingZip(false)
+		}
+	}
+
+	const handleDownloadSelected = async () => {
+		if (selectedIds.length === 0 || downloadingZip) return
+		setDownloadingZip(true)
+		try {
+			showToast({
+				type: 'info',
+				message: `Đang đóng gói ${selectedIds.length} mục thành tệp ZIP...`
+			})
+			const archive = await apiClient.downloadNodesZip(selectedIds)
+			triggerBlobDownload(archive.blob, archive.fileName)
+			showToast({
+				type: 'success',
+				message: `Tải xuống hoàn tất: ${archive.fileName}`
+			})
+			setSelectedIds([])
+		} catch (err: unknown) {
+			showToast({
+				type: 'error',
+				message: err instanceof Error ? err.message : 'Tải nhiều tệp thất bại'
+			})
+		} finally {
+			setDownloadingZip(false)
+		}
+	}
+
 	return (
 		<div className="flex h-full w-full flex-col overflow-hidden bg-white p-6 dark:bg-neutral-900">
 			{/* Top bar */}
@@ -116,7 +159,40 @@ export const SharedWithMeView: React.FC<{
 					</p>
 				</div>
 
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
+					{selectedIds.length > 0 && (
+						<>
+							<button
+								type="button"
+								onClick={() => setSelectedIds([])}
+								className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+							>
+								Bỏ chọn ({selectedIds.length})
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									void handleDownloadSelected()
+								}}
+								disabled={downloadingZip}
+								className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+							>
+								<Download className="size-3.5" />
+								<span>{downloadingZip ? 'Đang tải...' : `Tải đã chọn (${selectedIds.length}) (.zip)`}</span>
+							</button>
+						</>
+					)}
+					{items.length > 0 && (
+						<button
+							type="button"
+							onClick={toggleSelectAll}
+							className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+						>
+							{items.every((item) => selectedIds.includes(String(item.node_id)))
+								? 'Bỏ chọn tất cả'
+								: 'Chọn tất cả'}
+						</button>
+					)}
 					<input
 						type="text"
 						placeholder="Tìm kiếm tệp được chia sẻ..."
@@ -126,10 +202,13 @@ export const SharedWithMeView: React.FC<{
 					/>
 					<button
 						type="button"
-						onClick={loadSharedNodes}
-						className="rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+						onClick={() => {
+							void loadSharedNodes()
+						}}
+						className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
 					>
-						🔄 Làm mới
+						<RefreshCw className="size-3.5" />
+						<span>Làm mới</span>
 					</button>
 				</div>
 			</div>
@@ -148,7 +227,7 @@ export const SharedWithMeView: React.FC<{
 					</div>
 				) : items.length === 0 ? (
 					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 text-center dark:border-neutral-800">
-						<span className="text-4xl">📂</span>
+						<FolderOpen className="size-10 text-gray-400 dark:text-neutral-500" />
 						<p className="mt-2 text-sm font-semibold text-gray-700 dark:text-neutral-300">
 							Chưa có tệp nào được chia sẻ với bạn
 						</p>
@@ -158,148 +237,123 @@ export const SharedWithMeView: React.FC<{
 					</div>
 				) : (
 					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{items.map((item) => (
-							<div
-								key={item.node_id}
-								className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:shadow-md dark:border-neutral-800 dark:bg-neutral-800/60"
-							>
-								<div>
-									<div className="flex items-start justify-between gap-2">
-										<div className="flex items-center gap-2.5">
-											<span className="text-2xl">{item.is_folder ? '📁' : '📄'}</span>
-											<div>
-												<h4 className="text-sm font-semibold text-gray-900 line-clamp-1 dark:text-white" title={item.name}>
-													{item.name}
-												</h4>
-												<div className="text-[11px] text-gray-400">
-													{item.is_folder ? 'Thư mục' : formatBytes(item.size_bytes)}
+						{items.map((item) => {
+							const isSelected = selectedIds.includes(String(item.node_id))
+							return (
+								<div
+									key={item.node_id}
+									className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md dark:bg-neutral-800/60 ${
+										isSelected
+											? 'border-indigo-500 ring-1 ring-indigo-500 dark:border-indigo-400'
+											: 'border-gray-200 dark:border-neutral-800'
+									}`}
+								>
+									<div>
+										<div className="flex items-start justify-between gap-2">
+											<div className="flex items-center gap-2.5">
+												<input
+													type="checkbox"
+													checked={isSelected}
+													onChange={() => toggleSelect(item.node_id)}
+													aria-label={`Chọn ${item.name}`}
+													className="size-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+												/>
+												{item.is_folder ? (
+													<Folder className="size-6 shrink-0 text-amber-500" />
+												) : (
+													<FileText className="size-6 shrink-0 text-indigo-500" />
+												)}
+												<div>
+													<h4 className="text-sm font-semibold text-gray-900 line-clamp-1 dark:text-white" title={item.name}>
+														{item.name}
+													</h4>
+													<div className="text-[11px] text-gray-400">
+														{item.is_folder ? 'Thư mục' : formatBytes(item.size_bytes)}
+													</div>
 												</div>
 											</div>
+											<span
+												className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+													item.permission === 'EDIT'
+														? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+														: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+												}`}
+											>
+												{item.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}
+											</span>
 										</div>
-										<span
-											className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-												item.permission === 'EDIT'
-													? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-													: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-											}`}
-										>
-											{item.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}
-										</span>
+
+										<div className="mt-4 border-t border-gray-100 pt-3 text-[11px] text-gray-500 dark:border-neutral-700 dark:text-neutral-400 space-y-1">
+											<div>
+												Người chia sẻ:{' '}
+												<strong className="text-gray-800 dark:text-neutral-200">
+													{item.owner?.username || 'Chủ sở hữu'}
+												</strong>
+											</div>
+											{item.shared_at && (
+												<div>
+													Ngày chia sẻ: {new Date(item.shared_at).toLocaleDateString('vi-VN')}
+												</div>
+											)}
+										</div>
 									</div>
 
-									<div className="mt-4 border-t border-gray-100 pt-3 text-[11px] text-gray-500 dark:border-neutral-700 dark:text-neutral-400 space-y-1">
-										<div>
-											Người chia sẻ:{' '}
-											<strong className="text-gray-800 dark:text-neutral-200">
-												{item.owner?.username || 'Chủ sở hữu'}
-											</strong>
-										</div>
-										{item.shared_at && (
-											<div>
-												Ngày chia sẻ: {new Date(item.shared_at).toLocaleDateString('vi-VN')}
+									<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-neutral-700">
+										{item.is_folder ? (
+											<div className="flex flex-wrap items-center gap-2">
+												{item.share_token && onOpenShareLink && (
+													<button
+														type="button"
+														onClick={() => onOpenShareLink(item.share_token!)}
+														className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+													>
+														<span>Mở thư mục</span>
+														<ArrowRight className="size-3.5" />
+													</button>
+												)}
+												<button
+													type="button"
+													onClick={() => {
+														void handleDownloadFolder(item)
+													}}
+													disabled={downloadingZip}
+													className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+												>
+													<Download className="size-3.5" />
+													<span>Tải thư mục (.zip)</span>
+												</button>
+											</div>
+										) : (
+											<div className="flex flex-wrap items-center gap-2">
+												{item.share_token && onOpenShareLink && (
+													<button
+														type="button"
+														onClick={() => onOpenShareLink(item.share_token!)}
+														className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+													>
+														<span>Mở liên kết</span>
+														<ArrowRight className="size-3.5" />
+													</button>
+												)}
+												<button
+													type="button"
+													onClick={() => {
+														void handleDownloadFile(item)
+													}}
+													className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+												>
+													<span>Tải xuống</span>
+													<Download className="size-3.5" />
+												</button>
 											</div>
 										)}
 									</div>
 								</div>
-
-								<div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3 dark:border-neutral-700">
-									{item.is_password_protected && !item.is_unlocked ? (
-										<button
-											type="button"
-											onClick={() => setUnlockNodeId(item.node_id)}
-											className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-600"
-										>
-											🔒 Mở khóa mật khẩu
-										</button>
-									) : (
-										<>
-											{onOpenNode && item.is_folder && (
-												<button
-													type="button"
-													onClick={() => onOpenNode(item.node_id, item.name, true)}
-													className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
-												>
-													Mở thư mục ➔
-												</button>
-											)}
-											{!item.is_folder && (
-												<button
-													type="button"
-													onClick={() => handleDownloadFile(item)}
-													className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-												>
-													Tải xuống ⬇
-												</button>
-											)}
-										</>
-									)}
-								</div>
-							</div>
-						))}
+							)
+						})}
 					</div>
 				)}
 			</div>
-
-			{/* Password Unlock Modal */}
-			{unlockNodeId && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-					<form
-						onSubmit={handleUnlock}
-						className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl dark:bg-neutral-900"
-					>
-						<h3 className="text-base font-bold text-gray-900 dark:text-white">
-							Nhập mật khẩu mở khóa
-						</h3>
-						<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
-							Mục này đã được chủ sở hữu bảo vệ bằng mật khẩu bảo mật.
-						</p>
-
-						{unlockError && (
-							<div className="mt-3 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-								{unlockError}
-							</div>
-						)}
-
-						<div className="relative mt-4">
-							<input
-								type={showUnlockPassword ? 'text' : 'password'}
-								placeholder="Mật khẩu"
-								required
-								autoFocus
-								value={unlockPassword}
-								onChange={(e) => setUnlockPassword(e.target.value)}
-								className="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 pr-10 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-							/>
-							<button
-								type="button"
-								onClick={() => setShowUnlockPassword(!showUnlockPassword)}
-								className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-neutral-400 dark:hover:text-neutral-200 transition"
-								title={showUnlockPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-								aria-label={showUnlockPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-							>
-								{showUnlockPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-							</button>
-						</div>
-
-						<div className="mt-4 flex justify-end gap-2">
-							<button
-								type="button"
-								onClick={() => setUnlockNodeId(null)}
-								className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-neutral-700 dark:text-neutral-300"
-							>
-								Hủy
-							</button>
-							<button
-								type="submit"
-								disabled={unlocking}
-								className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-							>
-								{unlocking ? 'Đang kiểm tra...' : 'Mở khóa'}
-							</button>
-						</div>
-					</form>
-				</div>
-			)}
 		</div>
 	)
 }

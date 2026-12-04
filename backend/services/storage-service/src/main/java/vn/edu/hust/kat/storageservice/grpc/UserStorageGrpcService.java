@@ -464,7 +464,7 @@ public class UserStorageGrpcService extends StorageServiceGrpc.StorageServiceImp
         try {
             UUID userId = parseUserId(request.getUserId());
             Long nodeId = fsNodeService.parseNodeId(request.getNodeId());
-            NodeShareDetailResponse detail = fsNodeShareService.getShareDetail(userId, nodeId);
+            NodeShareDetailResponse detail = fsNodeShareService.getDirectShareDetail(userId, nodeId);
 
             responseObserver.onNext(mapToNodeShareDetail(detail));
             responseObserver.onCompleted();
@@ -510,7 +510,7 @@ public class UserStorageGrpcService extends StorageServiceGrpc.StorageServiceImp
                     || FsNodeShareService.MODE_PRIVATE.equalsIgnoreCase(shareMode)
                     || "NONE".equalsIgnoreCase(shareMode)) {
                 fsNodeShareService.revokeAllShare(userId, nodeId);
-                NodeShareDetailResponse detail = fsNodeShareService.getShareDetail(userId, nodeId);
+                NodeShareDetailResponse detail = fsNodeShareService.getDirectShareDetail(userId, nodeId);
                 responseObserver.onNext(mapToNodeShareDetail(detail));
                 responseObserver.onCompleted();
                 return;
@@ -561,7 +561,6 @@ public class UserStorageGrpcService extends StorageServiceGrpc.StorageServiceImp
                 .setIsPublic(isPublic)
                 .setShareToken(nullSafe(detail.getShareToken()))
                 .setSharedUrl(nullSafe(detail.getSharedUrl()))
-                .setIsPasswordProtected(Boolean.TRUE.equals(detail.getIsPasswordProtected()))
                 .setExpiresAt(detail.getExpiresAt() != null ? detail.getExpiresAt().toString() : "")
                 .setMaxAccessCount(detail.getMaxAccessCount() != null ? detail.getMaxAccessCount() : 0);
 

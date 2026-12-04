@@ -230,7 +230,6 @@ public class StorageSensitiveTools implements ITools, Undoable {
                 .isPublic(detail.getIsPublic())
                 .shareToken(detail.getShareToken().isBlank() ? null : detail.getShareToken())
                 .sharedUrl(detail.getSharedUrl().isBlank() ? null : detail.getSharedUrl())
-                .isPasswordProtected(detail.getIsPasswordProtected())
                 .expiresAt(detail.getExpiresAt().isBlank() ? null : detail.getExpiresAt())
                 .maxAccessCount(detail.getMaxAccessCount() > 0 ? detail.getMaxAccessCount() : null)
                 .sharedUsers(users.isEmpty() ? null : users)

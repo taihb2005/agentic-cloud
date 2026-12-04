@@ -263,6 +263,34 @@ public class ActionConfirmationService {
         return list != null ? new ArrayList<>(list) : Collections.emptyList();
     }
 
+    public int cancelPendingProposals(UUID userId) {
+        if (userId == null) {
+            return 0;
+        }
+        List<ActionProposalDto> list = pendingProposalsByUser.remove(userId);
+        if (list == null || list.isEmpty()) {
+            return 0;
+        }
+        int cancelledCount = 0;
+        for (ActionProposalDto dto : list) {
+            if (dto.getProposalId() == null || dto.getProposalId().isBlank()) {
+                continue;
+            }
+            ProposalRecord proposal = loadProposal(dto.getProposalId().trim());
+            if (proposal != null
+                    && userId.equals(proposal.getUserId())
+                    && proposal.getStatus() == ProposalRecord.Status.PENDING_CONFIRMATION) {
+                proposal.setStatus(ProposalRecord.Status.REJECTED);
+                saveProposal(proposal);
+                cancelledCount++;
+            }
+        }
+        if (cancelledCount > 0) {
+            log.info("Cancelled {} pending action proposals for user={}", cancelledCount, userId);
+        }
+        return cancelledCount;
+    }
+
     private void removePendingProposalDto(UUID userId, String proposalId) {
         List<ActionProposalDto> list = pendingProposalsByUser.get(userId);
         if (list != null) {
