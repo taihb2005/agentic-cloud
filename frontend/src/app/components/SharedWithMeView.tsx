@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { ArrowRight, Download, FileText, Folder, FolderOpen, RefreshCw } from 'lucide-react'
+import { ArrowRight, Download, FileText, Folder, FolderOpen, Loader2, RefreshCw } from 'lucide-react'
 import { apiClient, triggerBlobDownload } from '../../adapters/agentic-cloud/api-client'
 import { useNotification } from '../context/NotificationContext'
 import type { DownloadUrlsResponse, SharedWithMeNodeResponse } from '../../adapters/agentic-cloud/types'
@@ -202,28 +202,37 @@ export const SharedWithMeView: React.FC<{
 					/>
 					<button
 						type="button"
+						disabled={loading}
 						onClick={() => {
 							void loadSharedNodes()
 						}}
-						className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+						className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fb-text)] transition-colors hover:bg-[var(--fb-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:opacity-60"
 					>
-						<RefreshCw className="size-3.5" />
+						<RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
 						<span>Làm mới</span>
 					</button>
 				</div>
 			</div>
 
 			{error && (
-				<div className="mb-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+				<div role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
 					{error}
+				</div>
+			)}
+
+			{loading && items.length > 0 && (
+				<div role="status" aria-live="polite" className="mb-3 flex items-center gap-2 text-xs font-medium text-[var(--fb-muted)]">
+					<Loader2 className="size-3.5 animate-spin text-[var(--fb-accent)]" />
+					<span>Đang cập nhật danh sách được chia sẻ...</span>
 				</div>
 			)}
 
 			{/* List */}
 			<div className="flex-1 min-h-0 overflow-y-auto">
-				{loading ? (
-					<div className="flex h-48 items-center justify-center text-xs text-gray-400">
-						Đang tải danh sách được chia sẻ...
+				{loading && items.length === 0 ? (
+					<div role="status" aria-live="polite" className="flex h-48 items-center justify-center gap-2 text-xs text-[var(--fb-muted)]">
+						<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
+						<span>Đang tải danh sách được chia sẻ...</span>
 					</div>
 				) : items.length === 0 ? (
 					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 text-center dark:border-neutral-800">

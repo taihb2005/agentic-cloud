@@ -98,7 +98,7 @@ export type FileBrowserProps<TMetadata = unknown> = {
 	/** In-place editors, first match wins. Defaults to `defaultFileBrowserEditors`; `[]` disables editing. */
 	editors?: readonly FileBrowserEditor<TMetadata>[]
 	/** Programmatically opens a file preview once matching `path` is loaded in the current directory. */
-	requestedOpenFile?: { path: string; nonce: number } | null
+	requestedOpenFile?: { path: string | null; nonce: number } | null
 	/** Called when the inline file preview/editor opens or closes. */
 	onOpenFileChange?: (item: FileNode<TMetadata> | null) => void
 	/** Customizes the text copied to clipboard by "Sao chép đường dẫn". */
@@ -294,6 +294,11 @@ export function FileBrowser<TMetadata = unknown>({
 	useEffect(() => {
 		if (!requestedOpenFile) return
 		if (lastHandledOpenNonceRef.current === requestedOpenFile.nonce) return
+		if (requestedOpenFile.path === null) {
+			lastHandledOpenNonceRef.current = requestedOpenFile.nonce
+			setOpenFile(null)
+			return
+		}
 		const targetItem = browser.items.find((item) => item.path === requestedOpenFile.path)
 		if (!targetItem) return
 		lastHandledOpenNonceRef.current = requestedOpenFile.nonce
@@ -1590,6 +1595,19 @@ export function FileBrowser<TMetadata = unknown>({
 								if (path) setLastFocusedItemPath(path)
 							}}
 						>
+							{browser.status === 'loading' && browser.items.length > 0 ? (
+								<div
+									role="status"
+									aria-live="polite"
+									className="sticky top-2 z-20 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-1 text-xs font-medium text-[var(--fb-text)] shadow-sm"
+								>
+									<span
+										aria-hidden="true"
+										className="size-3.5 animate-spin rounded-full border-2 border-[var(--fb-accent)] border-t-transparent"
+									/>
+									<span>Đang tải dữ liệu...</span>
+								</div>
+							) : null}
 							{browser.status === 'loading' && browser.items.length === 0 ? (
 								<SkeletonGrid rootLabel={rootLabel} />
 							) : browser.status === 'error' ? (

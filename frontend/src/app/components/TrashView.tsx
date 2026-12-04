@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react'
-import { AlertTriangle, FileText, Folder, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
+import { AlertTriangle, FileText, Folder, Loader2, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { apiClient } from '../../adapters/agentic-cloud/api-client'
 import { useAuth } from '../context/AuthContext'
 import { useNotification } from '../context/NotificationContext'
@@ -19,8 +19,21 @@ export const TrashView: React.FC = () => {
 	const [loading, setLoading] = useState(true)
 	const [error, setError] = useState<string | null>(null)
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+	const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set())
 	const [actionLoading, setActionLoading] = useState(false)
 	const [confirmEmpty, setConfirmEmpty] = useState(false)
+	const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const isMountedRef = useRef(true)
+
+	useEffect(() => {
+		isMountedRef.current = true
+		return () => {
+			isMountedRef.current = false
+			if (pollTimerRef.current) {
+				clearTimeout(pollTimerRef.current)
+			}
+		}
+	}, [])
 
 	const loadTrash = useCallback(async () => {
 		setLoading(true)
@@ -111,22 +124,73 @@ export const TrashView: React.FC = () => {
 			if (res.success) {
 				setSelectedIds(new Set())
 				setConfirmEmpty(false)
-				await loadTrash()
-				await refreshQuota()
-				showToast({
-					type: 'success',
-					message: isAll ? 'Đã dọn sạch thùng rác' : `Đã xóa vĩnh viễn ${targetIds.length} mục`
-				})
+				const targetSet = new Set(targetIds)
+				setPendingDeleteIds(targetSet)
+				setActionLoading(false)
+
+				// Xóa vĩnh viễn xử lý bất đồng bộ qua Outbox -> Kafka -> Consumer,
+				// nên poll định kỳ cho tới khi các node biến mất khỏi thùng rác.
+				const maxAttempts = 15
+				const pollIntervalMs = 1000
+
+				const pollUntilDeleted = async (attempt: number) => {
+					if (!isMountedRef.current) return
+					try {
+						const trashRes = await apiClient.getTrash({ page: 0, size: 200, sort: 'deleted_at,desc' })
+						if (!isMountedRef.current) return
+						const latestItems = trashRes.success && trashRes.data ? trashRes.data.content || [] : []
+						const remainingTargets = latestItems.filter((item) => targetSet.has(String(item.id)))
+
+						if (remainingTargets.length === 0) {
+							setItems(latestItems)
+							setPendingDeleteIds(new Set())
+							await refreshQuota()
+							showToast({
+								type: 'success',
+								message: isAll ? 'Đã dọn sạch thùng rác' : `Đã xóa vĩnh viễn ${targetIds.length} mục`
+							})
+							return
+						}
+
+						if (attempt < maxAttempts) {
+							pollTimerRef.current = setTimeout(() => {
+								void pollUntilDeleted(attempt + 1)
+							}, pollIntervalMs)
+							return
+						}
+
+						setItems(latestItems)
+						setPendingDeleteIds(new Set())
+						await refreshQuota()
+						showToast({
+							type: 'info',
+							message: 'Yêu cầu xóa đang được xử lý ngầm, vui lòng làm mới sau ít giây.'
+						})
+					} catch {
+						if (!isMountedRef.current) return
+						if (attempt < maxAttempts) {
+							pollTimerRef.current = setTimeout(() => {
+								void pollUntilDeleted(attempt + 1)
+							}, pollIntervalMs)
+						} else {
+							setPendingDeleteIds(new Set())
+							void loadTrash()
+						}
+					}
+				}
+
+				pollTimerRef.current = setTimeout(() => {
+					void pollUntilDeleted(1)
+				}, pollIntervalMs)
 			} else {
 				throw new Error(res.message || 'Xóa vĩnh viễn thất bại')
 			}
 		} catch (err: unknown) {
+			setActionLoading(false)
 			showToast({
 				type: 'error',
 				message: err instanceof Error ? err.message : 'Xóa vĩnh viễn thất bại'
 			})
-		} finally {
-			setActionLoading(false)
 		}
 	}
 
@@ -160,8 +224,8 @@ export const TrashView: React.FC = () => {
 							<button
 								type="button"
 								onClick={() => handleRestore(Array.from(selectedIds))}
-								disabled={actionLoading}
-								className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+								disabled={actionLoading || pendingDeleteIds.size > 0}
+								className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--fb-accent)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-[var(--fb-accent-hover)] disabled:opacity-50"
 							>
 								<RotateCcw size={14} />
 								<span>Khôi phục ({selectedIds.size})</span>
@@ -194,24 +258,40 @@ export const TrashView: React.FC = () => {
 			</div>
 
 			{error && (
-				<div className="mb-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+				<div role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
 					{error}
+				</div>
+			)}
+
+			{(pendingDeleteIds.size > 0 || (loading && items.length > 0)) && (
+				<div
+					role="status"
+					aria-live="polite"
+					className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-2)] px-3.5 py-2.5 text-xs font-medium text-[var(--fb-text)]"
+				>
+					<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
+					<span>
+						{pendingDeleteIds.size > 0
+							? `Đang xử lý xóa vĩnh viễn ${pendingDeleteIds.size} mục qua hệ thống hàng đợi...`
+							: 'Đang cập nhật dữ liệu thùng rác...'}
+					</span>
 				</div>
 			)}
 
 			{/* Main Table / List */}
 			<div className="flex-1 min-h-0 overflow-y-auto">
-				{loading ? (
-					<div className="flex h-48 items-center justify-center text-xs text-gray-400">
-						Đang tải dữ liệu thùng rác...
+				{loading && items.length === 0 ? (
+					<div role="status" aria-live="polite" className="flex h-48 items-center justify-center gap-2 text-xs text-[var(--fb-muted)]">
+						<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
+						<span>Đang tải dữ liệu thùng rác...</span>
 					</div>
 				) : items.length === 0 ? (
-					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 text-center dark:border-neutral-800">
-						<Sparkles className="size-10 text-indigo-400" />
-						<p className="mt-2 text-sm font-semibold text-gray-700 dark:text-neutral-300">
+					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--fb-border)] text-center">
+						<Trash2 className="size-10 text-[var(--fb-muted)] opacity-50" />
+						<p className="mt-2 text-sm font-semibold text-[var(--fb-text)]">
 							Thùng rác trống
 						</p>
-						<p className="text-xs text-gray-400">
+						<p className="text-xs text-[var(--fb-muted)]">
 							Tệp và thư mục sau khi xóa sẽ nằm ở đây.
 						</p>
 					</div>

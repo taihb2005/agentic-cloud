@@ -82,7 +82,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 		}
 		return '/'
 	})
-	const [requestedOpenFile, setRequestedOpenFile] = useState<{ path: string; nonce: number } | null>(null)
+	const [requestedOpenFile, setRequestedOpenFile] = useState<{ path: string | null; nonce: number } | null>(null)
 	const initialNodeResolvedRef = useRef(false)
 	const currentPathRef = useRef(currentPath)
 	currentPathRef.current = currentPath
@@ -124,7 +124,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 					window.history.pushState({ nodeId, path: item.path }, '', nextUrl)
 				}
 			} else {
-				syncUrlToFolder(currentPathRef.current)
+				syncUrlToFolder(currentPathRef.current, true)
 			}
 		},
 		[syncUrlToFolder]
@@ -141,7 +141,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 				if (!resolved.isFolder) {
 					setRequestedOpenFile({ path: resolved.path, nonce: Date.now() })
 				} else {
-					setRequestedOpenFile(null)
+					setRequestedOpenFile({ path: null, nonce: Date.now() })
 				}
 				if (options?.updateHistory !== false && typeof window !== 'undefined') {
 					const nextUrl = resolved.path === '/' ? '/' : buildNodeUrl(nodeId)
@@ -186,7 +186,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 				}
 				const params = new URLSearchParams(window.location.search)
 				const pathInUrl = params.get('path') || '/'
-				setRequestedOpenFile(null)
+				setRequestedOpenFile({ path: null, nonce: Date.now() })
 				setCurrentPath(pathInUrl)
 			}
 		}
@@ -195,14 +195,11 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 	}, [navigateToNode])
 
 	const handleGoBack = useCallback(() => {
-		if (typeof window !== 'undefined' && window.history.length > 1) {
-			window.history.back()
-		} else {
-			const parts = currentPath.split('/').filter(Boolean)
-			parts.pop()
-			const parent = parts.length > 0 ? '/' + parts.join('/') : '/'
-			handlePathChange(parent)
-		}
+		const parts = currentPath.split('/').filter(Boolean)
+		parts.pop()
+		const parent = parts.length > 0 ? '/' + parts.join('/') : '/'
+		setRequestedOpenFile({ path: null, nonce: Date.now() })
+		handlePathChange(parent)
 	}, [currentPath, handlePathChange])
 
 	const handleOpenShareLink = useCallback((token: string) => {
