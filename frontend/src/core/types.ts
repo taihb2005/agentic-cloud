@@ -47,7 +47,17 @@ export type FileBrowserAdapter<TMetadata = unknown> = {
 	stat?(path: string): Promise<FileNode<TMetadata>>
 	exists?(paths: string[]): Promise<Record<string, boolean>>
 
-	createMultipartUpload?(path: string, size: number): Promise<{ uploadId: string; partSize: number }>
+	shouldUseMultipart?(size: number): boolean
+	createMultipartUpload?(
+		path: string,
+		size: number,
+		opts?: { file?: File; onConflict?: FileBrowserUploadOptions['onConflict'] }
+	): Promise<{
+		uploadId: string
+		partSize: number
+		completedParts?: MultipartUploadPart[]
+		instantNode?: FileNode<TMetadata>
+	}>
 	uploadPart?(args: {
 		uploadId: string
 		partNumber: number

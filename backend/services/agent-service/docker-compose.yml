@@ -54,6 +54,8 @@ services:
     hostname: postgres
     restart: unless-stopped
     environment:
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
       POSTGRES_DB: ${AGENT_DB_NAME}
       POSTGRES_USER: ${AGENT_DB_USERNAME}
       POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD}

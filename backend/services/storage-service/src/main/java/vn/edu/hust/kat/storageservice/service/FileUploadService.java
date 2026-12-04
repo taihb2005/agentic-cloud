@@ -1,5 +1,6 @@
 package vn.edu.hust.kat.storageservice.service;
 
+import io.minio.messages.Part;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -7,9 +8,16 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.storageservice.config.MinioProperties;
+import vn.edu.hust.kat.storageservice.dto.request.AbortMultipartUploadRequest;
+import vn.edu.hust.kat.storageservice.dto.request.CompleteMultipartUploadRequest;
 import vn.edu.hust.kat.storageservice.dto.request.FileUploadItemRequest;
+import vn.edu.hust.kat.storageservice.dto.request.RefreshPartUrlsRequest;
 import vn.edu.hust.kat.storageservice.dto.request.UploadUrlRequest;
+import vn.edu.hust.kat.storageservice.dto.response.MultipartCompletedPartDto;
+import vn.edu.hust.kat.storageservice.dto.response.MultipartPartUrlResponse;
+import vn.edu.hust.kat.storageservice.dto.response.NodeResponse;
 import vn.edu.hust.kat.storageservice.dto.response.PresignedUrlResponse;
+import vn.edu.hust.kat.storageservice.dto.response.RefreshPartUrlsResponse;
 import vn.edu.hust.kat.storageservice.dto.response.UploadUrlsResponse;
 import vn.edu.hust.kat.storageservice.entity.FsNode;
 import vn.edu.hust.kat.storageservice.entity.FsUser;
@@ -18,7 +26,9 @@ import vn.edu.hust.kat.storageservice.repository.FsUserRepository;
 import vn.edu.hust.kat.storageservice.utils.NodePathUtilities;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -80,6 +90,20 @@ public class FileUploadService {
 
             // Kiểm tra thư mục cha
             FsNode parentFolder = fsNodeService.resolveAndValidateFolder(userId, item.getParentId(), true);
+
+            long thresholdBytes = minioProperties.getMultipartThresholdBytes();
+            boolean requiresMultipart = fileSize != null && fileSize >= thresholdBytes;
+
+            // Kiểm tra khả năng resume nếu là file lớn đang upload dở dang (PENDING)
+            Optional<FsNode> resumableNodeOpt = requiresMultipart
+                    ? fsNodeRepository.findResumableMultipartNode(userId, parentFolder.getId(), fileName, fileHash, fileSize)
+                    : Optional.empty();
+
+            if (resumableNodeOpt.isPresent()) {
+                FsNode resumableNode = resumableNodeOpt.get();
+                presignedUrls.add(buildResumableMultipartResponse(resumableNode, fileSize, mimeType));
+                continue;
+            }
 
             // Kiểm tra trùng tên file trong thư mục đích
             if (fsNodeRepository.existsActiveNodeByParentAndName(userId, parentFolder.getId(), fileName, -1L)) {
@@ -167,25 +191,259 @@ public class FileUploadService {
                 pendingNode.setMaterializedPath(newNodePath);
                 pendingNode = fsNodeRepository.save(pendingNode);
 
-                // Trả về Presigned URL với quyền PUT
-                int expirySeconds = minioProperties.getPresignedUrlExpirySeconds();
-                String presignedUrl = minioStorageService.generatePresignedUploadUrl(bucketName, s3ObjectKey, expirySeconds);
-                Instant expiresAt = Instant.now().plusSeconds(expirySeconds);
+                if (requiresMultipart) {
+                    long partSize = calculatePartSize(fileSize);
+                    String uploadId = minioStorageService.createMultipartUpload(bucketName, s3ObjectKey, mimeType);
+                    pendingNode.setMultipartUploadId(uploadId);
+                    pendingNode.setMultipartPartSize(partSize);
+                    pendingNode = fsNodeRepository.save(pendingNode);
 
-                presignedUrls.add(PresignedUrlResponse.builder()
-                        .nodeId(String.valueOf(pendingNode.getId()))
-                        .url(presignedUrl)
-                        .instantUploaded(false)
-                        .expiresAt(expiresAt)
-                        .build());
+                    PresignedUrlResponse multipartResponse = buildMultipartResponse(
+                            pendingNode, uploadId, partSize, fileSize, Collections.emptyList()
+                    );
+                    presignedUrls.add(multipartResponse);
 
-                log.info("Đã tạo pending node {} và presigned PUT URL cho file '{}' (hash: {})",
-                        pendingNode.getId(), fileName, fileHash);
+                    log.info("Đã tạo pending node {} và phiên multipart uploadId={} ({} parts) cho file '{}' (hash: {})",
+                            pendingNode.getId(), uploadId, multipartResponse.getTotalParts(), fileName, fileHash);
+                } else {
+                    // File nhỏ (< 100 MB): Trả về 1 Presigned URL với quyền PUT
+                    int expirySeconds = minioProperties.getPresignedUrlExpirySeconds();
+                    String presignedUrl = minioStorageService.generatePresignedUploadUrl(bucketName, s3ObjectKey, expirySeconds);
+                    Instant expiresAt = Instant.now().plusSeconds(expirySeconds);
+
+                    presignedUrls.add(PresignedUrlResponse.builder()
+                            .nodeId(String.valueOf(pendingNode.getId()))
+                            .url(presignedUrl)
+                            .instantUploaded(false)
+                            .isMultipart(false)
+                            .expiresAt(expiresAt)
+                            .build());
+
+                    log.info("Đã tạo pending node {} và presigned PUT URL cho file '{}' (hash: {})",
+                            pendingNode.getId(), fileName, fileHash);
+                }
             }
         }
 
         return UploadUrlsResponse.builder()
                 .presignedUrls(presignedUrls)
                 .build();
+    }
+
+    @Transactional
+    public RefreshPartUrlsResponse refreshPartUrls(UUID userId, RefreshPartUrlsRequest request) {
+        if (userId == null) {
+            throw new BadRequestException("User ID không hợp lệ");
+        }
+        Long nodeId = fsNodeService.parseNodeId(request.getNodeId());
+        FsNode node = fsNodeRepository.findByIdAndUserIdAndMultipartUploadIdAndNodeStatus(
+                        nodeId, userId, request.getUploadId(), FsNode.Status.PENDING
+                )
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên tải lên phân mảnh hợp lệ"));
+
+        int expirySeconds = minioProperties.getMultipartPresignedUrlExpirySeconds();
+        Instant expiresAt = Instant.now().plusSeconds(expirySeconds);
+        List<MultipartPartUrlResponse> partUrls = request.getPartNumbers().stream()
+                .filter(Objects::nonNull)
+                .filter(partNumber -> partNumber >= 1)
+                .distinct()
+                .sorted()
+                .map(partNumber -> MultipartPartUrlResponse.builder()
+                        .partNumber(partNumber)
+                        .url(minioStorageService.generatePresignedPartUploadUrl(
+                                node.getStorageBucketName(),
+                                node.getS3ObjectKey(),
+                                node.getMultipartUploadId(),
+                                partNumber,
+                                expirySeconds
+                        ))
+                        .expiresAt(expiresAt)
+                        .build())
+                .toList();
+
+        return RefreshPartUrlsResponse.builder()
+                .nodeId(String.valueOf(node.getId()))
+                .uploadId(node.getMultipartUploadId())
+                .parts(partUrls)
+                .build();
+    }
+
+    @Transactional
+    public NodeResponse completeMultipartUpload(UUID userId, CompleteMultipartUploadRequest request) {
+        if (userId == null) {
+            throw new BadRequestException("User ID không hợp lệ");
+        }
+        Long nodeId = fsNodeService.parseNodeId(request.getNodeId());
+        FsNode node = fsNodeRepository.findByIdAndUserIdAndMultipartUploadIdAndNodeStatus(
+                        nodeId, userId, request.getUploadId(), FsNode.Status.PENDING
+                )
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên tải lên phân mảnh hợp lệ"));
+
+        List<Part> parts = request.getParts().stream()
+                .sorted(Comparator.comparingInt(MultipartCompletedPartDto::getPartNumber))
+                .map(p -> new Part(p.getPartNumber(), normalizeEtag(p.getEtag())))
+                .toList();
+
+        String etag = minioStorageService.completeMultipartUpload(
+                node.getStorageBucketName(),
+                node.getS3ObjectKey(),
+                node.getMultipartUploadId(),
+                parts
+        );
+
+        node.setNodeStatus(FsNode.Status.ACTIVE);
+        if (etag != null && !etag.isBlank()) {
+            node.setEtag(etag);
+        }
+        node.setMultipartUploadId(null);
+        node.setMultipartPartSize(null);
+        node.setUpdatedAt(LocalDateTime.now());
+        node = fsNodeRepository.save(node);
+
+        if (node.getSizeBytes() != null && node.getSizeBytes() > 0) {
+            quotaService.addToUserCurrentQuota(userId, node.getSizeBytes());
+        }
+
+        log.info("Đã ghép mảnh thành công node {} (etag={}, size={}) cho user {}",
+                node.getId(), node.getEtag(), node.getSizeBytes(), userId);
+
+        return NodeResponse.from(node);
+    }
+
+    @Transactional
+    public void abortMultipartUpload(UUID userId, AbortMultipartUploadRequest request) {
+        if (userId == null) {
+            throw new BadRequestException("User ID không hợp lệ");
+        }
+        Long nodeId = fsNodeService.parseNodeId(request.getNodeId());
+        FsNode node = fsNodeRepository.findByIdAndUserIdAndMultipartUploadIdAndNodeStatus(
+                        nodeId, userId, request.getUploadId(), FsNode.Status.PENDING
+                )
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên tải lên phân mảnh hợp lệ"));
+
+        minioStorageService.abortMultipartUpload(
+                node.getStorageBucketName(),
+                node.getS3ObjectKey(),
+                node.getMultipartUploadId()
+        );
+        fsNodeRepository.delete(node);
+        log.info("Đã hủy phiên multipart và xóa pending node {} cho user {}", nodeId, userId);
+    }
+
+    private PresignedUrlResponse buildResumableMultipartResponse(FsNode resumableNode, long fileSize, String mimeType) {
+        Optional<List<MinioStorageService.UploadedPartInfo>> existingPartsOpt = minioStorageService.listUploadedParts(
+                resumableNode.getStorageBucketName(),
+                resumableNode.getS3ObjectKey(),
+                resumableNode.getMultipartUploadId()
+        );
+
+        if (existingPartsOpt.isPresent()) {
+            long partSize = resumableNode.getMultipartPartSize() != null && resumableNode.getMultipartPartSize() > 0
+                    ? resumableNode.getMultipartPartSize()
+                    : calculatePartSize(fileSize);
+
+            List<MultipartCompletedPartDto> uploadedParts = existingPartsOpt.get().stream()
+                    .map(p -> MultipartCompletedPartDto.builder()
+                            .partNumber(p.partNumber())
+                            .etag(p.etag())
+                            .size(p.size())
+                            .build())
+                    .toList();
+
+            log.info("Resume phiên multipart uploadId={} cho node {} ({} parts đã tải trước đó)",
+                    resumableNode.getMultipartUploadId(), resumableNode.getId(), uploadedParts.size());
+
+            return buildMultipartResponse(
+                    resumableNode,
+                    resumableNode.getMultipartUploadId(),
+                    partSize,
+                    fileSize,
+                    uploadedParts
+            );
+        }
+
+        // Phiên cũ trên MinIO đã hết hạn -> tạo uploadId mới trên cùng pending node
+        long partSize = calculatePartSize(fileSize);
+        String newUploadId = minioStorageService.createMultipartUpload(
+                resumableNode.getStorageBucketName(),
+                resumableNode.getS3ObjectKey(),
+                mimeType
+        );
+        resumableNode.setMultipartUploadId(newUploadId);
+        resumableNode.setMultipartPartSize(partSize);
+        resumableNode = fsNodeRepository.save(resumableNode);
+
+        log.info("Phiên multipart cũ đã hết hạn, tạo uploadId={} mới cho pending node {}",
+                newUploadId, resumableNode.getId());
+
+        return buildMultipartResponse(resumableNode, newUploadId, partSize, fileSize, Collections.emptyList());
+    }
+
+    private PresignedUrlResponse buildMultipartResponse(
+            FsNode node,
+            String uploadId,
+            long partSize,
+            long fileSize,
+            List<MultipartCompletedPartDto> uploadedParts
+    ) {
+        int totalParts = (int) Math.max(1, (fileSize + partSize - 1) / partSize);
+        Set<Integer> uploadedPartNumbers = uploadedParts.stream()
+                .map(MultipartCompletedPartDto::getPartNumber)
+                .collect(Collectors.toSet());
+
+        int expirySeconds = minioProperties.getMultipartPresignedUrlExpirySeconds();
+        Instant expiresAt = Instant.now().plusSeconds(expirySeconds);
+
+        List<MultipartPartUrlResponse> missingPartUrls = new ArrayList<>();
+        for (int partNumber = 1; partNumber <= totalParts; partNumber++) {
+            if (uploadedPartNumbers.contains(partNumber)) {
+                continue;
+            }
+            String partUrl = minioStorageService.generatePresignedPartUploadUrl(
+                    node.getStorageBucketName(),
+                    node.getS3ObjectKey(),
+                    uploadId,
+                    partNumber,
+                    expirySeconds
+            );
+            missingPartUrls.add(MultipartPartUrlResponse.builder()
+                    .partNumber(partNumber)
+                    .url(partUrl)
+                    .expiresAt(expiresAt)
+                    .build());
+        }
+
+        return PresignedUrlResponse.builder()
+                .nodeId(String.valueOf(node.getId()))
+                .url(null)
+                .instantUploaded(false)
+                .isMultipart(true)
+                .uploadId(uploadId)
+                .partSize(partSize)
+                .totalParts(totalParts)
+                .parts(missingPartUrls)
+                .uploadedParts(uploadedParts)
+                .expiresAt(expiresAt)
+                .build();
+    }
+
+    private long calculatePartSize(long fileSize) {
+        long configuredPartSize = Math.max(5L * 1024 * 1024, minioProperties.getMultipartPartSizeBytes());
+        long maxParts = 10_000L;
+        if ((fileSize + configuredPartSize - 1) / configuredPartSize > maxParts) {
+            return (fileSize + maxParts - 1) / maxParts;
+        }
+        return configuredPartSize;
+    }
+
+    private String normalizeEtag(String etag) {
+        if (etag == null) {
+            return "";
+        }
+        String trimmed = etag.trim();
+        if (trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length() >= 2) {
+            return trimmed.substring(1, trimmed.length() - 1);
+        }
+        return trimmed;
     }
 }

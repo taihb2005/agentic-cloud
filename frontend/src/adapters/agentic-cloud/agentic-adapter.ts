@@ -4,7 +4,8 @@ import {
 	type FileBrowserListOptions,
 	type FileBrowserListResult,
 	type FileBrowserUploadOptions,
-	type FileNode
+	type FileNode,
+	type MultipartUploadPart
 } from '../../core/types'
 import {
 	getFileBrowserBasename,
@@ -19,8 +20,20 @@ import type {
 	DownloadUrlsResponse,
 	NodeResponse,
 	PagedResponse,
+	RefreshPartUrlsResponse,
 	UploadUrlsResponse
 } from './types'
+
+const MULTIPART_THRESHOLD_BYTES = 100 * 1024 * 1024
+
+type MultipartSessionState = {
+	nodeId: string
+	path: string
+	fileName: string
+	mimeType: string
+	size: number
+	partUrls: Map<number, { url: string; expiresAtMs: number }>
+}
 
 export interface AgenticCloudAdapterOptions {
 	client?: ApiClient
@@ -34,6 +47,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	private readonly pathToId = new Map<string, string>()
 	private readonly idToPath = new Map<string, string>()
 	private readonly pathToKind = new Map<string, 'file' | 'folder'>()
+	private readonly multipartSessions = new Map<string, MultipartSessionState>()
 
 	constructor(options: AgenticCloudAdapterOptions = {}) {
 		if (options.client) {
@@ -530,6 +544,271 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		return res.data.download_urls[0].url
 	}
 
+	shouldUseMultipart(size: number): boolean {
+		return size >= MULTIPART_THRESHOLD_BYTES
+	}
+
+	async createMultipartUpload(
+		path: string,
+		size: number,
+		opts?: { file?: File; onConflict?: FileBrowserUploadOptions['onConflict'] }
+	): Promise<{
+		uploadId: string
+		partSize: number
+		completedParts?: MultipartUploadPart[]
+		instantNode?: FileNode<Record<string, unknown>>
+	}> {
+		const file = opts?.file
+		if (!file) {
+			throw new FileBrowserAdapterError('not_supported', 'Cần đối tượng File để khởi tạo tải lên phân mảnh.')
+		}
+
+		let normalized = normalizeFileBrowserPath(path)
+		const parentPath = getFileBrowserDirname(normalized)
+		await this.ensureRootNodeId()
+		const parentId = parentPath === ROOT_PATH ? this.rootNodeId : this.pathToId.get(parentPath)
+
+		if (this.pathToId.has(normalized)) {
+			if (opts?.onConflict === 'replace') {
+				await this.delete([normalized])
+			} else if (opts?.onConflict === 'keep-both') {
+				normalized = this.nextAvailableUploadPath(normalized)
+			}
+		}
+
+		let fileName = getFileBrowserBasename(normalized) || file.name
+		const hash = await calculateSha256(file)
+		const res = await this.requestUploadUrl(parentId, fileName, file, hash, opts?.onConflict, normalized)
+		normalized = res.normalizedPath
+		fileName = res.fileName
+
+		const presigned = res.presigned
+		const nodeId = String(presigned.node_id)
+		this.pathToId.set(normalized, nodeId)
+		this.idToPath.set(nodeId, normalized)
+		this.pathToKind.set(normalized, 'file')
+
+		if (presigned.instant_uploaded) {
+			return {
+				uploadId: '',
+				partSize: size,
+				instantNode: {
+					id: nodeId,
+					name: fileName,
+					path: normalized,
+					kind: 'file',
+					size: file.size,
+					mimeType: file.type || 'application/octet-stream',
+					modifiedAt: new Date().toISOString(),
+					metadata: {
+						nodeStatus: 'ACTIVE',
+						instantUploaded: true
+					}
+				}
+			}
+		}
+
+		if (!presigned.is_multipart || !presigned.upload_id || !presigned.part_size) {
+			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về thông tin phiên tải lên phân mảnh.')
+		}
+
+		const compositeUploadId = `${nodeId}:${presigned.upload_id}`
+		const partUrls = new Map<number, { url: string; expiresAtMs: number }>()
+		for (const part of presigned.parts ?? []) {
+			const expiresAtMs = part.expires_at ? Date.parse(part.expires_at) : Date.now() + 3600_000
+			partUrls.set(part.part_number, { url: part.url, expiresAtMs })
+		}
+
+		this.multipartSessions.set(compositeUploadId, {
+			nodeId,
+			path: normalized,
+			fileName,
+			mimeType: file.type || 'application/octet-stream',
+			size: file.size,
+			partUrls
+		})
+
+		const completedParts: MultipartUploadPart[] = (presigned.uploaded_parts ?? []).map((p) => ({
+			partNumber: p.part_number,
+			etag: cleanEtagHeader(p.etag)
+		}))
+
+		return {
+			uploadId: compositeUploadId,
+			partSize: presigned.part_size,
+			completedParts
+		}
+	}
+
+	async uploadPart(args: {
+		uploadId: string
+		partNumber: number
+		chunk: Blob
+		signal?: AbortSignal
+		onProgress?: (loaded: number) => void
+	}): Promise<{ etag: string }> {
+		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId)
+		const partUrl = await this.ensurePartUrl(args.uploadId, nodeId, minioUploadId, args.partNumber)
+
+		try {
+			return await this.putChunkToMinio(partUrl, args.chunk, args.signal, args.onProgress)
+		} catch (err) {
+			if (err instanceof FileBrowserAdapterError && err.code === 'aborted') {
+				throw err
+			}
+			// Nếu URL hết hạn (403) hoặc lỗi mạng tạm thời, xin lại URL mới và thử lại 1 lần
+			const refreshedUrl = await this.refreshSinglePartUrl(args.uploadId, nodeId, minioUploadId, args.partNumber)
+			return this.putChunkToMinio(refreshedUrl, args.chunk, args.signal, args.onProgress)
+		}
+	}
+
+	async completeMultipartUpload(args: {
+		uploadId: string
+		parts: MultipartUploadPart[]
+	}): Promise<FileNode<Record<string, unknown>>> {
+		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId)
+		const session = this.multipartSessions.get(args.uploadId)
+
+		const res = await this.client.post<NodeResponse>('/api/v1/storage-service/files/multipart/complete', {
+			node_id: nodeId,
+			upload_id: minioUploadId,
+			parts: args.parts.map((p) => ({
+				part_number: p.partNumber,
+				etag: p.etag
+			}))
+		})
+
+		if (!res.success || !res.data) {
+			throw new FileBrowserAdapterError('conflict', res.message || 'Không thể hoàn tất ghép mảnh tệp tin.')
+		}
+
+		this.multipartSessions.delete(args.uploadId)
+		const nodePath = session?.path ?? this.idToPath.get(nodeId) ?? `/${res.data.name}`
+		this.pathToId.set(nodePath, String(res.data.id))
+		this.idToPath.set(String(res.data.id), nodePath)
+		this.pathToKind.set(nodePath, 'file')
+
+		return {
+			id: String(res.data.id),
+			name: res.data.name,
+			path: nodePath,
+			kind: 'file',
+			size: res.data.size_bytes ?? session?.size,
+			mimeType: res.data.mime_type ?? session?.mimeType,
+			etag: res.data.etag ?? undefined,
+			modifiedAt: res.data.updated_at ?? res.data.created_at ?? new Date().toISOString(),
+			metadata: {
+				nodeStatus: res.data.node_status ?? 'ACTIVE'
+			}
+		}
+	}
+
+	async abortMultipartUpload(uploadId: string): Promise<void> {
+		if (!uploadId) return
+		const { nodeId, minioUploadId } = parseCompositeUploadId(uploadId)
+		this.multipartSessions.delete(uploadId)
+		try {
+			await this.client.post('/api/v1/storage-service/files/multipart/abort', {
+				node_id: nodeId,
+				upload_id: minioUploadId
+			})
+		} catch {
+			// Bỏ qua lỗi dọn dẹp khi hủy
+		}
+	}
+
+	private async ensurePartUrl(
+		compositeUploadId: string,
+		nodeId: string,
+		minioUploadId: string,
+		partNumber: number
+	): Promise<string> {
+		const session = this.multipartSessions.get(compositeUploadId)
+		const cached = session?.partUrls.get(partNumber)
+		if (cached && cached.expiresAtMs - Date.now() > 30_000) {
+			return cached.url
+		}
+		return this.refreshSinglePartUrl(compositeUploadId, nodeId, minioUploadId, partNumber)
+	}
+
+	private async refreshSinglePartUrl(
+		compositeUploadId: string,
+		nodeId: string,
+		minioUploadId: string,
+		partNumber: number
+	): Promise<string> {
+		const res = await this.client.post<RefreshPartUrlsResponse>(
+			'/api/v1/storage-service/files/multipart/part-urls',
+			{
+				node_id: nodeId,
+				upload_id: minioUploadId,
+				part_numbers: [partNumber]
+			}
+		)
+		const first = res.data?.parts?.find((p) => p.part_number === partNumber) ?? res.data?.parts?.[0]
+		if (!res.success || !first?.url) {
+			throw new FileBrowserAdapterError('conflict', res.message || `Không thể lấy URL cho phần ${partNumber}.`)
+		}
+		const session = this.multipartSessions.get(compositeUploadId)
+		if (session) {
+			session.partUrls.set(partNumber, {
+				url: first.url,
+				expiresAtMs: first.expires_at ? Date.parse(first.expires_at) : Date.now() + 3600_000
+			})
+		}
+		return first.url
+	}
+
+	private putChunkToMinio(
+		url: string,
+		chunk: Blob,
+		signal?: AbortSignal,
+		onProgress?: (loaded: number) => void
+	): Promise<{ etag: string }> {
+		return new Promise<{ etag: string }>((resolve, reject) => {
+			const xhr = new XMLHttpRequest()
+			xhr.open('PUT', url)
+
+			if (signal) {
+				if (signal.aborted) {
+					reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+					return
+				}
+				signal.addEventListener('abort', () => xhr.abort(), { once: true })
+			}
+
+			xhr.upload.onprogress = (evt) => {
+				if (evt.lengthComputable && onProgress) {
+					onProgress(evt.loaded)
+				}
+			}
+
+			xhr.onload = () => {
+				if (xhr.status >= 200 && xhr.status < 300) {
+					const rawEtag = xhr.getResponseHeader('ETag') ?? xhr.getResponseHeader('etag') ?? ''
+					const etag = cleanEtagHeader(rawEtag)
+					if (!etag) {
+						reject(new FileBrowserAdapterError('access_denied', 'MinIO không trả về header ETag cho phần tải lên.'))
+						return
+					}
+					resolve({ etag })
+				} else {
+					reject(new FileBrowserAdapterError('access_denied', `MinIO upload part failed with status ${xhr.status}`))
+				}
+			}
+
+			xhr.onerror = () => {
+				reject(new FileBrowserAdapterError('access_denied', 'Lỗi mạng khi tải lên phần tệp tới MinIO.'))
+			}
+
+			xhr.onabort = () => {
+				reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+			}
+
+			xhr.send(chunk)
+		})
+	}
+
 	async upload(path: string, file: File, opts?: FileBrowserUploadOptions): Promise<FileNode<Record<string, unknown>>> {
 		let normalized = normalizeFileBrowserPath(path)
 		const parentPath = getFileBrowserDirname(normalized)
@@ -580,10 +859,63 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			}
 		}
 
-		// 4. Direct PUT upload to MinIO with progress
+		// 4. Nếu là file lớn (>= 100 MB), chạy multipart upload
+		if (presigned.is_multipart && presigned.upload_id && presigned.part_size) {
+			const created = await this.createMultipartUpload(normalized, file.size, {
+				file,
+				onConflict: opts?.onConflict
+			})
+			if (created.instantNode) {
+				opts?.onProgress?.(file.size, file.size)
+				return created.instantNode
+			}
+			const partSize = created.partSize
+			const totalParts = Math.ceil(file.size / partSize)
+			const completedMap = new Map<number, MultipartUploadPart>()
+			for (const part of created.completedParts ?? []) {
+				completedMap.set(part.partNumber, part)
+			}
+			let uploadedBytes = Array.from(completedMap.keys()).reduce((sum, partNumber) => {
+				const start = (partNumber - 1) * partSize
+				const end = Math.min(start + partSize, file.size)
+				return sum + Math.max(0, end - start)
+			}, 0)
+			opts?.onProgress?.(uploadedBytes, file.size)
+
+			for (let partNumber = 1; partNumber <= totalParts; partNumber += 1) {
+				if (completedMap.has(partNumber)) continue
+				const start = (partNumber - 1) * partSize
+				const end = Math.min(start + partSize, file.size)
+				const chunk = file.slice(start, end)
+				const baseLoaded = uploadedBytes
+				const resPart = await this.uploadPart({
+					uploadId: created.uploadId,
+					partNumber,
+					chunk,
+					signal: opts?.signal,
+					onProgress: (loaded) => {
+						opts?.onProgress?.(baseLoaded + loaded, file.size)
+					}
+				})
+				completedMap.set(partNumber, { partNumber, etag: resPart.etag })
+				uploadedBytes += end - start
+				opts?.onProgress?.(uploadedBytes, file.size)
+			}
+
+			return this.completeMultipartUpload({
+				uploadId: created.uploadId,
+				parts: Array.from(completedMap.values()).sort((a, b) => a.partNumber - b.partNumber)
+			})
+		}
+
+		if (!presigned.url) {
+			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
+		}
+
+		// 5. Direct PUT upload to MinIO with progress (file < 100 MB)
 		await new Promise<void>((resolve, reject) => {
 			const xhr = new XMLHttpRequest()
-			xhr.open('PUT', presigned.url)
+			xhr.open('PUT', presigned.url!)
 			xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
 
 			if (opts?.signal) {
@@ -731,4 +1063,19 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			}
 		}
 	}
+}
+
+function parseCompositeUploadId(compositeUploadId: string): { nodeId: string; minioUploadId: string } {
+	const sep = compositeUploadId.indexOf(':')
+	if (sep <= 0) {
+		throw new FileBrowserAdapterError('conflict', 'Mã phiên tải lên phân mảnh không hợp lệ.')
+	}
+	return {
+		nodeId: compositeUploadId.slice(0, sep),
+		minioUploadId: compositeUploadId.slice(sep + 1)
+	}
+}
+
+function cleanEtagHeader(etag: string): string {
+	return etag.trim().replace(/^"|"$/g, '')
 }

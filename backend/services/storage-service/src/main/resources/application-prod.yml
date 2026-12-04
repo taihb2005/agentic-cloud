@@ -25,6 +25,8 @@ spring:
 
   jackson:
     property-naming-strategy: SNAKE_CASE
+    time-zone: Asia/Ho_Chi_Minh
+    date-format: yyyy-MM-dd'T'HH:mm:ss
 
   kafka:
     bootstrap-servers: ${STORAGE_KAFKA_BOOTSTRAP_SERVER}
@@ -46,6 +48,8 @@ spring:
       ddl-auto: validate
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     properties:
+      jdbc:
+        time_zone: Asia/Ho_Chi_Minh
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
   flyway:

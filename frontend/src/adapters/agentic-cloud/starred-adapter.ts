@@ -398,8 +398,10 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 			if (presigned.instant_uploaded) {
 				opts?.onProgress?.(file.size, file.size)
-			} else {
+			} else if (presigned.url) {
 				await this.putToMinio(presigned.url, file, opts)
+			} else {
+				throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
 			}
 
 			if (wasStarred) {
@@ -456,8 +458,10 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 		if (presigned.instant_uploaded) {
 			opts?.onProgress?.(file.size, file.size)
-		} else {
+		} else if (presigned.url) {
 			await this.putToMinio(presigned.url, file, opts)
+		} else {
+			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
 		}
 
 		this.pathToId.set(normalized, nodeId)

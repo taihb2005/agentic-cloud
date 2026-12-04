@@ -47,6 +47,32 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
 
     Optional<FsNode> findByS3ObjectKeyAndNodeStatus(String s3ObjectKey, FsNode.Status nodeStatus);
 
+    @Query("""
+        SELECT n FROM FsNode n
+        WHERE n.user.id = :userId
+          AND n.parent.id = :parentId
+          AND n.name = :name
+          AND n.fileHash = :fileHash
+          AND n.sizeBytes = :sizeBytes
+          AND n.nodeStatus = 'PENDING'
+          AND n.deletedAt IS NULL
+          AND n.multipartUploadId IS NOT NULL
+        """)
+    Optional<FsNode> findResumableMultipartNode(
+            @Param("userId") UUID userId,
+            @Param("parentId") Long parentId,
+            @Param("name") String name,
+            @Param("fileHash") String fileHash,
+            @Param("sizeBytes") Long sizeBytes
+    );
+
+    Optional<FsNode> findByIdAndUserIdAndMultipartUploadIdAndNodeStatus(
+            Long id,
+            UUID userId,
+            String multipartUploadId,
+            FsNode.Status nodeStatus
+    );
+
     @Query(value = """
        SELECT n.* FROM fs_nodes n
        WHERE n.user_id = :userId 
@@ -121,7 +147,7 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
               OR (CAST(:recursive AS boolean) = false AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1)
           )
           AND deleted_at IS NULL 
-          AND (node_status IS NULL OR node_status != 'DELETED') 
+          AND node_status = 'ACTIVE'
           AND (CAST(:isFolder AS boolean) IS NULL OR is_folder = CAST(:isFolder AS boolean)) 
           AND (:name IS NULL OR name ILIKE CONCAT('%', CAST(:name AS text), '%')) 
           AND (:mimeType IS NULL OR mime_type = CAST(:mimeType AS varchar))
@@ -135,7 +161,7 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
               OR (CAST(:recursive AS boolean) = false AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1)
           )
           AND deleted_at IS NULL 
-          AND (node_status IS NULL OR node_status != 'DELETED') 
+          AND node_status = 'ACTIVE'
           AND (CAST(:isFolder AS boolean) IS NULL OR is_folder = CAST(:isFolder AS boolean)) 
           AND (:name IS NULL OR name ILIKE CONCAT('%', CAST(:name AS text), '%')) 
           AND (:mimeType IS NULL OR mime_type = CAST(:mimeType AS varchar))

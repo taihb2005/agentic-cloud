@@ -1,5 +1,6 @@
 package vn.edu.hust.kat.storageservice.config;
 
+import io.minio.MinioAsyncClient;
 import io.minio.MinioClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,15 @@ public class MinioConfig {
         return MinioClient.builder()
                 .endpoint(minioProperties.getPublicEndpoint())
                 .region("us-east-1")
+                .credentials(minioProperties.getAccessKey(), minioProperties.getSecretKey())
+                .build();
+    }
+
+    @Bean("internalMinioAsyncClient")
+    @ConditionalOnProperty(prefix = "app.minio", name = "enabled", havingValue = "true", matchIfMissing = true)
+    public MinioAsyncClient internalMinioAsyncClient() {
+        return MinioAsyncClient.builder()
+                .endpoint(minioProperties.getEndpoint())
                 .credentials(minioProperties.getAccessKey(), minioProperties.getSecretKey())
                 .build();
     }

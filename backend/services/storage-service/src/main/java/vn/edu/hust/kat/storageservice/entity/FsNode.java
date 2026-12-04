@@ -78,6 +78,12 @@ public class FsNode {
     @Column(name = "file_hash", length = 128)
     private String fileHash;
 
+    @Column(name = "multipart_upload_id", length = 255)
+    private String multipartUploadId;
+
+    @Column(name = "multipart_part_size")
+    private Long multipartPartSize;
+
     @Column(name = "is_starred", nullable = false)
     private Boolean isStarred;
 

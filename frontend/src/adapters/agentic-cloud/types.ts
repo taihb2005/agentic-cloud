@@ -33,11 +33,35 @@ export interface NodeResponse {
 	deleted_at?: string | null
 }
 
+export interface MultipartPartUrlResponse {
+	part_number: number
+	url: string
+	expires_at: string
+}
+
+export interface MultipartCompletedPartDto {
+	part_number: number
+	etag: string
+	size?: number
+}
+
+export interface RefreshPartUrlsResponse {
+	node_id: string | number
+	upload_id: string
+	parts: MultipartPartUrlResponse[]
+}
+
 export interface UploadUrlItemResponse {
 	node_id: string | number
-	url: string
+	url?: string | null
 	instant_uploaded: boolean
-	expires_at: string
+	expires_at?: string | null
+	is_multipart?: boolean
+	upload_id?: string
+	part_size?: number
+	total_parts?: number
+	parts?: MultipartPartUrlResponse[]
+	uploaded_parts?: MultipartCompletedPartDto[]
 }
 
 export interface UploadUrlsResponse {

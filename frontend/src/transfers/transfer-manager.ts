@@ -454,9 +454,10 @@ export class TransferManager {
 		this.persistAndNotify()
 
 		try {
-			const result = hasMultipart(upload.adapter)
-				? await this.runMultipartUpload(upload)
-				: await this.runSimpleUpload(upload)
+			const useMultipart =
+				hasMultipart(upload.adapter) &&
+				(upload.adapter.shouldUseMultipart ? upload.adapter.shouldUseMultipart(upload.file?.size ?? upload.totalBytes) : true)
+			const result = useMultipart ? await this.runMultipartUpload(upload) : await this.runSimpleUpload(upload)
 			if (['paused', 'cancelled'].includes(upload.status)) {
 				this.uploadSpeedSamples.delete(upload.id)
 				this.persistAndNotify()
@@ -505,9 +506,27 @@ export class TransferManager {
 
 		if (!upload.uploadId || !upload.partSize) {
 			await prepareMultipartDestination(upload)
-			const created = await adapter.createMultipartUpload(upload.path, file.size)
+			const created = await adapter.createMultipartUpload(upload.path, file.size, {
+				file,
+				onConflict: upload.onConflict
+			})
+			if (created.instantNode) {
+				this.updateUploadProgress(upload, file.size, upload.totalBytes)
+				return created.instantNode
+			}
 			upload.uploadId = created.uploadId
 			upload.partSize = created.partSize
+			if (created.completedParts && created.completedParts.length > 0) {
+				const merged = new Map<number, MultipartUploadPart>()
+				for (const part of upload.completedParts) {
+					merged.set(part.partNumber, part)
+				}
+				for (const part of created.completedParts) {
+					merged.set(part.partNumber, part)
+				}
+				upload.completedParts = Array.from(merged.values()).sort((a, b) => a.partNumber - b.partNumber)
+				upload.loadedBytes = completedBytes(upload)
+			}
 			upload.updatedAt = this.timestamp()
 			this.persistAndNotify()
 		}

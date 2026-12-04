@@ -164,7 +164,7 @@ export const TrashView: React.FC = () => {
 						await refreshQuota()
 						showToast({
 							type: 'info',
-							message: 'Yêu cầu xóa đang được xử lý ngầm, vui lòng làm mới sau ít giây.'
+							message: 'Yêu cầu xóa đang được xử lý, vui lòng làm mới sau ít giây.'
 						})
 					} catch {
 						if (!isMountedRef.current) return
@@ -272,8 +272,8 @@ export const TrashView: React.FC = () => {
 					<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
 					<span>
 						{pendingDeleteIds.size > 0
-							? `Đang xử lý xóa vĩnh viễn ${pendingDeleteIds.size} mục qua hệ thống hàng đợi...`
-							: 'Đang cập nhật dữ liệu thùng rác...'}
+							? `Hệ thống đang xử lý yêu cầu của bạn.`
+							: 'Hệ thống đang cập nhật lại dữ liệu.'}
 					</span>
 				</div>
 			)}

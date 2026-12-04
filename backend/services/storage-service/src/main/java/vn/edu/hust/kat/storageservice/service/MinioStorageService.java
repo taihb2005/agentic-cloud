@@ -3,6 +3,8 @@ package vn.edu.hust.kat.storageservice.service;
 import io.minio.*;
 import io.minio.errors.ErrorResponseException;
 import io.minio.messages.Item;
+import io.minio.messages.ListPartsResult;
+import io.minio.messages.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class MinioStorageService {
 
     private final MinioClient internalMinioClient;
     private final MinioClient publicMinioClient;
+    private final MinioAsyncClient internalMinioAsyncClient;
     private final MinioProperties minioProperties;
 
     public MinioStorageService(
@@ -38,10 +41,14 @@ public class MinioStorageService {
             @Qualifier("publicMinioClient")
             MinioClient publicMinioClient,
 
+            @Qualifier("internalMinioAsyncClient")
+            MinioAsyncClient internalMinioAsyncClient,
+
             MinioProperties minioProperties
     ) {
         this.internalMinioClient = internalMinioClient;
         this.publicMinioClient = publicMinioClient;
+        this.internalMinioAsyncClient = internalMinioAsyncClient;
         this.minioProperties = minioProperties;
     }
 
@@ -243,6 +250,144 @@ public class MinioStorageService {
     }
 
     /**
+     * Khởi tạo phiên Multipart Upload trên MinIO và trả về uploadId.
+     */
+    public String createMultipartUpload(String bucketName, String objectKey, String contentType) {
+        try {
+            ensureBucketExists(bucketName);
+            CreateMultipartUploadArgs.Builder builder = CreateMultipartUploadArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectKey);
+            if (contentType != null && !contentType.isBlank()) {
+                builder.headers(new Http.Headers("Content-Type", contentType));
+            }
+            CreateMultipartUploadResponse response = internalMinioAsyncClient.createMultipartUpload(builder.build()).get();
+            return response.result().uploadId();
+        } catch (Exception e) {
+            log.error("Lỗi khi khởi tạo multipart upload cho bucket={}, key={}", bucketName, objectKey, e);
+            throw new RuntimeException("Không thể khởi tạo phiên tải lên phân mảnh: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Sinh Presigned PUT URL cho một part cụ thể trong phiên Multipart Upload.
+     */
+    public String generatePresignedPartUploadUrl(
+            String bucketName,
+            String objectKey,
+            String uploadId,
+            int partNumber,
+            int expirySeconds
+    ) {
+        try {
+            return publicMinioClient.getPresignedObjectUrl(
+                    GetPresignedObjectUrlArgs.builder()
+                            .method(Http.Method.PUT)
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .expiry(expirySeconds, TimeUnit.SECONDS)
+                            .extraQueryParams(Map.of(
+                                    "uploadId", uploadId,
+                                    "partNumber", String.valueOf(partNumber)
+                            ))
+                            .build()
+            );
+        } catch (Exception e) {
+            log.error("Lỗi khi tạo presigned part URL cho bucket={}, key={}, uploadId={}, part={}",
+                    bucketName, objectKey, uploadId, partNumber, e);
+            throw new RuntimeException("Không thể tạo URL tải lên cho phần " + partNumber + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Liệt kê các part đã được tải lên MinIO cho một phiên Multipart Upload.
+     * Trả về Optional.empty() nếu phiên không tồn tại hoặc đã hết hạn (NoSuchUpload).
+     */
+    public Optional<List<UploadedPartInfo>> listUploadedParts(String bucketName, String objectKey, String uploadId) {
+        try {
+            List<UploadedPartInfo> allParts = new ArrayList<>();
+            Integer partNumberMarker = 0;
+            while (true) {
+                ListPartsArgs listArgs = ListPartsArgs.builder()
+                        .bucket(bucketName)
+                        .uploadId(uploadId)
+                        .maxParts(1000)
+                        .partNumberMarker(partNumberMarker)
+                        .build();
+                java.lang.reflect.Field objectNameField = ObjectArgs.class.getDeclaredField("objectName");
+                objectNameField.setAccessible(true);
+                objectNameField.set(listArgs, objectKey);
+
+                ListPartsResponse response = internalMinioAsyncClient.listParts(listArgs).get();
+                ListPartsResult result = response.result();
+                if (result.parts() != null) {
+                    for (Part part : result.parts()) {
+                        allParts.add(new UploadedPartInfo(part.partNumber(), part.etag(), part.partSize()));
+                    }
+                }
+                if (!result.isTruncated()) {
+                    break;
+                }
+                partNumberMarker = result.nextPartNumberMarker();
+            }
+            return Optional.of(allParts);
+        } catch (Exception e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (cause instanceof ErrorResponseException ere && ere.errorResponse() != null) {
+                String code = ere.errorResponse().code();
+                if ("NoSuchUpload".equals(code) || "NoSuchKey".equals(code)) {
+                    log.info("Phiên multipart không còn tồn tại trên MinIO: uploadId={}, code={}", uploadId, code);
+                    return Optional.empty();
+                }
+            }
+            log.warn("Không thể liệt kê parts cho uploadId={}: {}", uploadId, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Hoàn tất phiên Multipart Upload để MinIO ghép các part thành object hoàn chỉnh.
+     */
+    public String completeMultipartUpload(String bucketName, String objectKey, String uploadId, List<Part> parts) {
+        try {
+            Part[] partArray = parts.toArray(new Part[0]);
+            ObjectWriteResponse response = internalMinioAsyncClient.completeMultipartUpload(
+                    CompleteMultipartUploadArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .uploadId(uploadId)
+                            .parts(partArray)
+                            .build()
+            ).get();
+            return response.etag();
+        } catch (Exception e) {
+            log.error("Lỗi khi ghép mảnh multipart uploadId={} cho bucket={}, key={}", uploadId, bucketName, objectKey, e);
+            throw new RuntimeException("Không thể hoàn tất ghép mảnh tệp tin: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Hủy phiên Multipart Upload và dọn dẹp các part đã tải lên trên MinIO.
+     */
+    public void abortMultipartUpload(String bucketName, String objectKey, String uploadId) {
+        if (uploadId == null || uploadId.isBlank()) {
+            return;
+        }
+        try {
+            internalMinioAsyncClient.abortMultipartUpload(
+                    AbortMultipartUploadArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .uploadId(uploadId)
+                            .build()
+            ).get();
+            log.info("Đã hủy phiên multipart uploadId={} trên MinIO (bucket={}, key={})", uploadId, bucketName, objectKey);
+        } catch (Exception e) {
+            log.warn("Không thể hủy phiên multipart uploadId={} trên MinIO: {}", uploadId, e.getMessage());
+        }
+    }
+
+    /**
      * Sinh Presigned URL với quyền GET để client tải file trực tiếp từ MinIO.
      * @param bucketName tên bucket
      * @param objectKey đường dẫn object trên MinIO
@@ -325,4 +470,6 @@ public class MinioStorageService {
         String cleaned = prefix.trim();
         return cleaned.endsWith("/") ? cleaned : cleaned + "/";
     }
+
+    public record UploadedPartInfo(int partNumber, String etag, long size) {}
 }
