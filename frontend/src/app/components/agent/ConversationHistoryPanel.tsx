@@ -77,7 +77,7 @@ export const ConversationHistoryPanel: React.FC<{
 						<MessageSquare className="size-8 text-[var(--fb-muted)] opacity-50" />
 						<p className="mt-2 text-xs font-semibold text-[var(--fb-text)]">Chưa có lịch sử hội thoại</p>
 						<p className="mt-1 text-[11px] text-[var(--fb-muted)]">
-							Bắt đầu trò chuyện với AI Agent để quản lý kho lưu trữ của bạn.
+							Trò chuyện với AI Agent để quản lý tệp.
 						</p>
 					</div>
 				) : (
@@ -136,7 +136,7 @@ export const ConversationHistoryPanel: React.FC<{
 												onClick={() => onSelect(conv.id)}
 												className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
 											>
-												<div className="truncate font-semibold">{conv.title || 'Hội thoại không tiêu đề'}</div>
+												<div className="truncate font-semibold">{conv.title || 'Chưa có tiêu đề'}</div>
 												{dateText && (
 													<div className="mt-0.5 text-[10px] text-[var(--fb-muted)]">{dateText}</div>
 												)}

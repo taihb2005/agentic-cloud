@@ -155,19 +155,6 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 					{isSubmitting ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
 				</button>
 			</form>
-
-			{onSkipDemo && (
-				<div className="mt-6 border-t border-[var(--fb-border)] pt-4 text-center">
-					<button
-						type="button"
-						onClick={onSkipDemo}
-						className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--fb-muted)] transition-colors hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
-					>
-						<Zap className="size-3.5" />
-						<span>Tiếp tục xem Demo In-Memory (Không kết nối)</span>
-					</button>
-				</div>
-			)}
 		</div>
 	)
 }

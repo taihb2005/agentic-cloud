@@ -155,7 +155,7 @@ export const SharedWithMeView: React.FC<{
 						Được chia sẻ với tôi
 					</h2>
 					<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
-						Danh sách các tệp và thư mục người khác đã cấp quyền cho bạn
+						Các tệp và thư mục người khác đã chia sẻ cho bạn
 					</p>
 				</div>
 
@@ -232,7 +232,7 @@ export const SharedWithMeView: React.FC<{
 							Chưa có tệp nào được chia sẻ với bạn
 						</p>
 						<p className="text-xs text-gray-400">
-							Khi người dùng khác chia sẻ tài liệu cho bạn, chúng sẽ xuất hiện ở đây.
+							Tài liệu người khác chia sẻ cho bạn sẽ hiện ở đây.
 						</p>
 					</div>
 				) : (

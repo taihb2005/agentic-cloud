@@ -32,7 +32,7 @@ const DEMO_MODES: DemoMode[] = [
 	{
 		id: 'full',
 		label: 'Đầy đủ',
-		description: 'Bật toàn bộ tính năng bộ nhớ tùy chọn.'
+		description: 'Bật đủ tính năng bộ nhớ tùy chọn.'
 	},
 	{
 		id: 'readonly',
@@ -52,7 +52,7 @@ const DEMO_MODES: DemoMode[] = [
 	{
 		id: 'compact',
 		label: 'Thu gọn',
-		description: 'Giao diện tương tự với mật độ hiển thị thu nhỏ.'
+		description: 'Thu gọn mật độ hiển thị.'
 	},
 	{
 		id: 'empty',
@@ -210,7 +210,7 @@ export function App() {
 							emptyState={
 								mode === 'empty'
 									? {
-											description: <span>Tải lên một nguồn dữ liệu để bắt đầu lập chỉ mục.</span>,
+											description: <span>Tải lên nguồn dữ liệu để bắt đầu lập chỉ mục.</span>,
 											title: <strong>Không có nguồn dữ liệu RAG</strong>
 										}
 									: undefined

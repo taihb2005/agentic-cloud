@@ -111,7 +111,7 @@ export const AgentChatDrawer: React.FC = () => {
 							{showHistory ? 'Lịch sử hội thoại' : activeConversation?.title || 'Trợ lý AI Agent'}
 						</h2>
 						<p className="truncate text-[11px] text-[var(--fb-muted)]">
-							{showHistory ? `${conversations.length} cuộc trò chuyện` : 'Quản lý và thao tác tệp thông minh'}
+							{showHistory ? `${conversations.length} cuộc trò chuyện` : 'Quản lý và sắp xếp tệp'}
 						</p>
 					</div>
 				</div>
@@ -186,11 +186,10 @@ export const AgentChatDrawer: React.FC = () => {
 							<div className="flex h-full flex-col items-center justify-center px-4 text-center">
 								<Bot className="size-8 text-[var(--fb-accent)]" aria-hidden="true" />
 								<h3 className="mt-3 text-sm font-bold text-[var(--fb-text)]">
-									Xin chào! Tôi có thể giúp gì cho bạn?
+									Tôi có thể giúp gì cho bạn?
 								</h3>
 								<p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[var(--fb-muted)]">
-									Hãy yêu cầu tôi tìm kiếm tệp, tạo thư mục, sắp xếp tài liệu hoặc chia sẻ dữ liệu trong kho lưu trữ của
-									bạn.
+									Tìm tệp, tạo thư mục, sắp xếp tài liệu hoặc chia sẻ dữ liệu ngay tại đây.
 								</p>
 							</div>
 						) : (
@@ -216,7 +215,7 @@ export const AgentChatDrawer: React.FC = () => {
 									<div className="flex items-start gap-2.5">
 										<div className="inline-flex items-center gap-2 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2.5 text-xs text-[var(--fb-muted)] shadow-2xs">
 											<Loader2 className="size-3.5 animate-spin text-[var(--fb-accent)]" />
-											<span>{isCancelling ? 'Đang hủy và hoàn tác thao tác...' : 'Agent đang suy nghĩ và xử lý...'}</span>
+											<span>{isCancelling ? 'Đang hủy và hoàn tác...' : 'Đang xử lý...'}</span>
 											<button
 												type="button"
 												disabled={isCancelling}

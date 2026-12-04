@@ -1892,7 +1892,7 @@ export function FileBrowser<TMetadata = unknown>({
 							<Trash2 aria-hidden="true" className="size-5" />
 						</span>
 						<h2 className={`${DIALOG_TITLE} mt-3.5`}>Xóa các mục đã chọn</h2>
-						<p className={DIALOG_BODY}>Hành động này sẽ xóa các mục đã chọn khỏi bộ nhớ lưu trữ.</p>
+						<p className={DIALOG_BODY}>Các mục đã chọn sẽ bị xóa khỏi bộ nhớ.</p>
 						<ul
 							className={`m-0 mt-3 max-h-32 list-none overflow-auto rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-bg)] px-3 py-1.5 text-[calc(var(--fb-font)-1px)] ${SURFACE_MOTION}`}
 						>
@@ -2110,7 +2110,7 @@ function applyUploadPolicy(
 		}
 
 		if (policy.remainingQuotaBytes !== undefined && acceptedBytes + candidate.file.size > policy.remainingQuotaBytes) {
-			reasons.push(`Dung lượng tải lên vượt quá hạn mức còn lại là ${formatBytes(policy.remainingQuotaBytes)}`)
+			reasons.push(`Dung lượng tải lên vượt quá mức còn lại (${formatBytes(policy.remainingQuotaBytes)})`)
 		}
 
 		const customReason = policy.validate?.(candidate, {

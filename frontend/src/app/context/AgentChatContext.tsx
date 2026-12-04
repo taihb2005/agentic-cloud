@@ -302,7 +302,7 @@ export const AgentChatProvider: React.FC<{
 		async (conversationId: string) => {
 			const confirmed = await confirm({
 				title: 'Xóa hội thoại',
-				message: 'Bạn có chắc chắn muốn xóa cuộc hội thoại này? Thao tác này không thể hoàn tác.',
+				message: 'Xóa cuộc hội thoại này? Thao tác này không thể hoàn tác.',
 				type: 'danger',
 				confirmText: 'Xóa hội thoại',
 				cancelText: 'Hủy'
@@ -382,7 +382,7 @@ export const AgentChatProvider: React.FC<{
 				}
 
 				if (data.cancelled) {
-					const cancelNotice = data.reply || 'Đã hủy thực thi theo yêu cầu của bạn.'
+					const cancelNotice = data.reply || 'Đã hủy thao tác.'
 					const cancelledMsg: AgentUIMessage = {
 						id: `cancelled-${data.turn_id || Date.now()}`,
 						turnId: data.turn_id ?? null,
@@ -453,7 +453,7 @@ export const AgentChatProvider: React.FC<{
 				}
 			} catch (err: unknown) {
 				if (isAbortError(err) || isCancelRequestedRef.current) {
-					const cancelNotice = 'Đã hủy thực thi theo yêu cầu của bạn.'
+					const cancelNotice = 'Đã hủy thao tác.'
 					setMessages((prev) => [
 						...prev,
 						{
@@ -549,7 +549,7 @@ export const AgentChatProvider: React.FC<{
 				}
 
 				setProposalStatuses((prev) => ({ ...prev, [proposalId]: 'APPROVED' }))
-				showToast({ type: 'success', message: 'Đã xác nhận thao tác. Đang yêu cầu Agent thực thi...' })
+				showToast({ type: 'success', message: 'Đã xác nhận. Đang thực hiện...' })
 
 				if (res.data.confirmation_token) {
 					await sendMessage('Tôi đã xác nhận thực thi hành động này.', {
@@ -590,7 +590,7 @@ export const AgentChatProvider: React.FC<{
 							: item
 					)
 				)
-				showToast({ type: 'success', message: result.message || 'Đã hoàn tác hành động thành công' })
+				showToast({ type: 'success', message: result.message || 'Đã hoàn tác' })
 				onStorageMutated?.()
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : 'Không thể hoàn tác hành động'
@@ -614,8 +614,7 @@ export const AgentChatProvider: React.FC<{
 			if (rewind) {
 				const confirmed = await confirm({
 					title: 'Hoàn tác cả lượt hội thoại',
-					message:
-						'Thao tác này sẽ hoàn tác toàn bộ thay đổi trong lượt này và đưa cuộc hội thoại trở lại trước lượt đó. Bạn có muốn tiếp tục?',
+					message: 'Hoàn tác toàn bộ thay đổi trong lượt này và quay lại trước lượt đó?',
 					type: 'warning',
 					confirmText: 'Hoàn tác cả lượt',
 					cancelText: 'Hủy'

@@ -74,7 +74,7 @@ export const TrashView: React.FC = () => {
 				await refreshQuota()
 				showToast({
 					type: 'success',
-					message: `Đã khôi phục thành công ${nodeIds.length} mục!`
+					message: `Đã khôi phục ${nodeIds.length} mục`
 				})
 			} else {
 				throw new Error(res.message || 'Khôi phục thất bại')
@@ -97,8 +97,8 @@ export const TrashView: React.FC = () => {
 		const confirmed = await confirm({
 			title: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
 			message: isAll
-				? 'Bạn có chắc chắn muốn dọn sạch thùng rác? Toàn bộ file sẽ bị xóa vĩnh viễn và không thể khôi phục!'
-				: `Bạn có chắc chắn muốn xóa vĩnh viễn ${targetIds.length} mục đã chọn? Thao tác này không thể hoàn tác.`,
+				? 'Dọn sạch thùng rác? Toàn bộ tệp sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+				: `Xóa vĩnh viễn ${targetIds.length} mục đã chọn? Thao tác này không thể hoàn tác.`,
 			type: 'danger',
 			confirmText: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
 			cancelText: 'Hủy'
@@ -115,7 +115,7 @@ export const TrashView: React.FC = () => {
 				await refreshQuota()
 				showToast({
 					type: 'success',
-					message: isAll ? 'Đã dọn sạch thùng rác!' : `Đã xóa vĩnh viễn ${targetIds.length} mục!`
+					message: isAll ? 'Đã dọn sạch thùng rác' : `Đã xóa vĩnh viễn ${targetIds.length} mục`
 				})
 			} else {
 				throw new Error(res.message || 'Xóa vĩnh viễn thất bại')
@@ -140,7 +140,7 @@ export const TrashView: React.FC = () => {
 						<span>Thùng rác</span>
 					</h2>
 					<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
-						Các mục trong thùng rác có thể được khôi phục hoặc xóa vĩnh viễn để giải phóng dung lượng
+						Khôi phục mục đã xóa hoặc xóa vĩnh viễn để giải phóng dung lượng
 					</p>
 				</div>
 
@@ -212,7 +212,7 @@ export const TrashView: React.FC = () => {
 							Thùng rác trống
 						</p>
 						<p className="text-xs text-gray-400">
-							Khi bạn xóa file hoặc thư mục trong bộ nhớ, chúng sẽ xuất hiện ở đây.
+							Tệp và thư mục sau khi xóa sẽ nằm ở đây.
 						</p>
 					</div>
 				) : (

@@ -298,7 +298,7 @@ export const PublicShareView: React.FC<{
 
 			showToast({
 				type: 'success',
-				message: files.length === 1 ? `Đã tải lên "${files[0].name}"` : `Đã tải lên ${files.length} tệp thành công`
+				message: files.length === 1 ? `Đã tải lên "${files[0].name}"` : `Đã tải lên ${files.length} tệp`
 			})
 			await loadNodes()
 			if (hadAsyncUpload) {
@@ -596,7 +596,7 @@ export const PublicShareView: React.FC<{
 									<div className="py-8 text-center text-xs text-gray-400">Đang tải danh sách tệp...</div>
 								) : folderNodes.length === 0 ? (
 									<div className="rounded-xl border border-dashed border-gray-200 p-8 text-center text-xs text-gray-400 dark:border-neutral-800">
-										Thư mục này hiện đang trống.
+										Thư mục này trống.
 									</div>
 								) : (
 									<div className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-neutral-800 dark:border-neutral-800">

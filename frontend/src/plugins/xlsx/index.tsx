@@ -58,7 +58,7 @@ function Workbook({
 	onChange?: (next: Blob) => void
 }) {
 	const loaded = useSheets(content)
-	if (!loaded) return <p className="m-0 text-[var(--fb-muted)]">Loading workbook…</p>
+	if (!loaded) return <p className="m-0 text-[var(--fb-muted)]">Đang tải bảng tính…</p>
 	if (loaded.error) return <p className="m-0 text-[var(--fb-danger)]">{loaded.error}</p>
 
 	const save = async (edited: CellValue[][][]) => {
@@ -99,6 +99,6 @@ export const xlsxEditor: FileBrowserEditor = {
 	match: isXlsx,
 	read: 'binary',
 	maxBytes: 10 * 1024 * 1024,
-	saveWarning: 'Việc lưu chỉ giữ lại giá trị ô. Định dạng, công thức và biểu đồ sẽ bị mất.',
+	saveWarning: 'Lưu sẽ chỉ giữ giá trị ô; định dạng, công thức và biểu đồ sẽ mất.',
 	component: ({ content, item, onChange }) => <Workbook content={content} item={item} onChange={onChange} />
 }

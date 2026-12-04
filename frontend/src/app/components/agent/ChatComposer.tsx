@@ -4,19 +4,19 @@ import type { SendMessageOptions } from '../../context/AgentChatContext'
 
 const QUICK_PROMPTS = [
 	{
-		label: 'Liệt kê các tệp trong thư mục hiện tại',
+		label: 'Liệt kê tệp trong thư mục hiện tại',
 		icon: FolderSearch
 	},
 	{
-		label: 'Tạo thư mục mới tên là Dự án 2026',
+		label: 'Tạo thư mục Dự án 2026',
 		icon: FolderPlus
 	},
 	{
-		label: 'Tìm các tài liệu quan trọng của tôi',
+		label: 'Tìm tài liệu quan trọng',
 		icon: FileSearch
 	},
 	{
-		label: 'Xem danh sách tệp đã gắn sao',
+		label: 'Xem tệp đã gắn sao',
 		icon: Star
 	}
 ] as const
@@ -138,7 +138,7 @@ export const ChatComposer: React.FC<{
 			<p className="mt-1.5 text-[10px] text-[var(--fb-muted)]">
 				{isSending
 					? isCancelling
-						? 'Đang dừng Agent và hoàn tác các thao tác đã chạy...'
+						? 'Đang dừng và hoàn tác...'
 						: 'Nhấn nút dừng hoặc Esc để hủy thực thi'
 					: 'Enter để gửi, Shift+Enter để xuống dòng'}
 			</p>

@@ -239,13 +239,13 @@ export function FileView<TMetadata>({
 			{phase.type === 'conflict' ? (
 				<Banner tone="danger">
 					<span className="min-w-0 flex-1">
-						<strong>Tệp này đã thay đổi kể từ khi bạn mở.</strong> Tải lại để nhận phiên bản mới nhất, hoặc giữ phiên bản của bạn và ghi đè những thay đổi đó.
+						<strong>Tệp đã thay đổi sau khi bạn mở.</strong> Tải lại để lấy bản mới nhất, hoặc giữ bản đang sửa để ghi đè.
 					</span>
 					<button className={SECONDARY} onClick={() => void load()} type="button">
 						Tải lại
 					</button>
 					<button className={DANGER} onClick={() => void write()} type="button">
-						Giữ phiên bản của tôi
+						Giữ bản của tôi
 					</button>
 				</Banner>
 			) : null}
@@ -315,7 +315,7 @@ export function FileView<TMetadata>({
 						</span>
 						<div className="font-semibold">Không thể hiện bản xem trước</div>
 						<div className="text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-							Tải tệp xuống để mở trên thiết bị của bạn.
+							Tải tệp xuống để mở trên máy.
 						</div>
 					</div>
 				)}
@@ -331,7 +331,7 @@ export function FileView<TMetadata>({
 						{/* Save blockers sit in the footer so they never push the editor down while typing. */}
 						{invalid || tooLong ? (
 							<span className="min-w-0 truncate font-semibold text-[var(--fb-danger)]" role="alert">
-								{invalid ?? `Nội dung quá dài. Hãy rút ngắn xuống ${formatBytes(maxBytes)} hoặc ít hơn để lưu.`}
+								{invalid ?? `Nội dung quá dài, cần rút ngắn còn tối đa ${formatBytes(maxBytes)} để lưu.`}
 							</span>
 						) : null}
 						<span aria-hidden="true" className="mr-auto" />

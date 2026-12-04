@@ -156,8 +156,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			const res = await apiClient.configureShare(nodeId, req)
 			if (res.success && res.data) {
 				setShareDetail(res.data)
-				setSuccessMsg('Đã tạo liên kết chia sẻ công khai thành công!')
-				showToast({ type: 'success', message: 'Đã tạo liên kết chia sẻ công khai thành công!' })
+				setSuccessMsg('Đã tạo liên kết chia sẻ công khai')
+				showToast({ type: 'success', message: 'Đã tạo liên kết chia sẻ công khai' })
 			}
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Thiết lập liên kết thất bại'
@@ -171,7 +171,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 	// Save User Group Share
 	const handleSaveUserGroup = async () => {
 		if (selectedUsers.length === 0) {
-			const msg = 'Vui lòng chọn ít nhất một người dùng để chia sẻ'
+			const msg = 'Chọn ít nhất một người dùng để chia sẻ'
 			setError(msg)
 			showToast({ type: 'warning', message: msg })
 			return
@@ -189,7 +189,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			const res = await apiClient.configureShare(nodeId, req)
 			if (res.success && res.data) {
 				setShareDetail(res.data)
-				const msg = `Đã chia sẻ thành công cho ${selectedUsers.length} người dùng!`
+				const msg = `Đã chia sẻ cho ${selectedUsers.length} người dùng`
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			}
@@ -207,10 +207,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		if (shareDetail?.is_inherited && shareDetail.inherited_from_node_id) {
 			const parentName = shareDetail.inherited_from_node_name || `#${shareDetail.inherited_from_node_id}`
 			const ok = await confirm({
-				title: 'Cảnh báo hủy cấu hình chia sẻ từ thư mục mẹ',
-				message: `Thư mục "${nodeName}" đang thừa kế quyền chia sẻ từ thư mục "${parentName}". Điều này sẽ dẫn đến hủy toàn bộ cấu hình chia sẻ tại thư mục "${parentName}" và toàn bộ mục con bên trong nó.`,
+				title: 'Hủy chia sẻ từ thư mục mẹ',
+				message: `Thư mục "${nodeName}" đang kế thừa quyền chia sẻ từ "${parentName}". Hủy ở đây sẽ tắt luôn chia sẻ của "${parentName}" và mọi mục con bên trong.`,
 				type: 'danger',
-				confirmText: 'Tôi biết đang làm gì',
+				confirmText: 'Xác nhận hủy',
 				cancelText: 'Giữ lại'
 			})
 			if (!ok) return
@@ -221,7 +221,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 				await apiClient.revokeShare(shareDetail.inherited_from_node_id)
 				setShareDetail(null)
 				setSelectedUsers([])
-				const msg = `Đã hủy cáu hình chia sẻ tại thư mục mẹ "${parentName}".`
+				const msg = `Đã hủy chia sẻ tại thư mục mẹ "${parentName}".`
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			} catch (err: unknown) {
@@ -237,10 +237,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		if (!shareDetail?.is_inherited && shareDetail?.has_parent_share) {
 			const parentName = shareDetail.parent_share_node_name || 'thư mục cha'
 			const ok = await confirm({
-				title: 'Đặt lại về quyền thừa kế',
-				message: `Bạn muốn xóa cấu hình chia sẻ riêng của mục "${nodeName}" để quay lại thừa kế quyền từ thư mục mẹ "${parentName}"?`,
+				title: 'Dùng lại quyền kế thừa',
+				message: `Xóa cấu hình chia sẻ riêng của "${nodeName}" để kế thừa lại quyền từ "${parentName}"?`,
 				type: 'warning',
-				confirmText: 'Tôi biết đang làm gì',
+				confirmText: 'Xác nhận',
 				cancelText: 'Hủy'
 			})
 			if (!ok) return
@@ -250,7 +250,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			try {
 				await apiClient.revokeShare(nodeId)
 				await loadShareDetail()
-				const msg = `Đã đặt lại "${nodeName}" về thừa kế quyền từ thư mục mẹ "${parentName}".`
+				const msg = `Đã đặt lại "${nodeName}" theo quyền kế thừa từ "${parentName}".`
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			} catch (err: unknown) {
@@ -266,10 +266,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		const ok = await confirm({
 			title: 'Hủy chia sẻ',
 			message: isFolder
-				? 'Bạn có chắc chắn muốn hủy cấu hình chia sẻ thư mục này? Mọi cấu hình truy cập của các mục con bên trong sẽ không thể truy cập nữa.'
-				: 'Bạn có chắc chắn muốn hủy cấu hình chia sẻ tệp tin này?',
+				? 'Hủy chia sẻ thư mục này? Các mục con bên trong cũng sẽ mất quyền truy cập.'
+				: 'Hủy chia sẻ tệp này?',
 			type: 'danger',
-			confirmText: 'Tôi biết đang làm gì',
+			confirmText: 'Xác nhận hủy',
 			cancelText: 'Giữ lại'
 		})
 		if (!ok) return
@@ -280,8 +280,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			await apiClient.revokeShare(nodeId)
 			setShareDetail(null)
 			setSelectedUsers([])
-			setSuccessMsg('Đã hủy cấu hình chia sẻ. Mục hiện hiện tại đang ở chế độ riêng tư.')
-			showToast({ type: 'success', message: 'Thao tác thành công' })
+			setSuccessMsg('Đã hủy chia sẻ. Mục này đã chuyển về chế độ riêng tư.')
+			showToast({ type: 'success', message: 'Đã hủy chia sẻ' })
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Hủy chia sẻ thất bại'
 			setError(msg)
@@ -301,7 +301,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		if (url) {
 			void navigator.clipboard.writeText(url)
 			setCopied(true)
-			showToast({ type: 'success', message: 'Đã sao chép liên kết vào bộ nhớ tạm!' })
+			showToast({ type: 'success', message: 'Đã sao chép liên kết' })
 			setTimeout(() => setCopied(false), 2000)
 		}
 	}
@@ -391,7 +391,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 						<>
 							{shareDetail?.is_inherited && (
 								<div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
-									Đang thừa kế quyền chia sẻ từ thư mục{' '}
+									Đang kế thừa quyền chia sẻ từ thư mục{' '}
 									<strong>{shareDetail.inherited_from_node_name || `#${shareDetail.inherited_from_node_id}`}</strong>.
 									{' '}Liên kết dưới đây trỏ trực tiếp tới mục này; lưu cấu hình mới sẽ tạo quyền ghi đè riêng.
 								</div>
@@ -436,7 +436,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 									<div className="mt-2 flex flex-wrap gap-2 text-[11px] text-gray-500 dark:text-neutral-400">
 										<span>Quyền: <strong>{shareDetail.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}</strong></span>
 										{shareDetail.is_inherited && (
-											<span>• Thừa kế quyền (trỏ trực tiếp mục này)</span>
+											<span>• Kế thừa quyền (trỏ trực tiếp mục này)</span>
 										)}
 										{shareDetail.expires_at && (
 											<span>• Hết hạn: {new Date(shareDetail.expires_at).toLocaleString('vi-VN')}</span>
@@ -445,13 +445,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 								</div>
 							) : (
 								<p className="text-xs text-gray-500 dark:text-neutral-400">
-									Bất kỳ ai có liên kết đều có thể truy cập mục này theo các quyền được thiết lập bên dưới.
+									Ai có liên kết cũng truy cập được mục này theo quyền bên dưới.
 								</p>
 							)}
 
 							<div>
 								<label htmlFor="share-public-permission" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Quyền hạn của người có liên kết
+									Quyền của người có liên kết
 								</label>
 								<select
 									id="share-public-permission"
@@ -459,8 +459,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 									onChange={(e) => setPublicPermission(e.target.value as 'VIEW' | 'EDIT')}
 									className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
 								>
-									<option value="VIEW">Người xem (Xem và tải xuống)</option>
-									<option value="EDIT">Người chỉnh sửa (Xem, tải xuống, tạo thư mục, tải lên)</option>
+									<option value="VIEW">Chỉ xem (Xem và tải xuống)</option>
+									<option value="EDIT">Chỉnh sửa (Xem, tải, tạo thư mục, tải lên)</option>
 								</select>
 							</div>
 
@@ -496,7 +496,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							{isFolder && !shareDetail?.is_inherited && !shareDetail?.has_parent_share && (
 								<p className="text-[11px] text-gray-500 dark:text-neutral-400">
-									Lưu ý: Thiết lập hoặc cập nhật trên thư mục sẽ áp dụng cho toàn bộ mục con và ghi đè cấu hình riêng bên trong.
+									Thiết lập trên thư mục sẽ áp dụng cho mọi mục con và ghi đè cấu hình riêng bên trong.
 								</p>
 							)}
 
@@ -553,7 +553,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 										<span>• {(shareDetail.users || []).length} người dùng được phép</span>
 										<span>• Yêu cầu đăng nhập</span>
 										{shareDetail.is_inherited && (
-											<span>• Thừa kế quyền (trỏ trực tiếp mục này)</span>
+											<span>• Kế thừa quyền (trỏ trực tiếp mục này)</span>
 										)}
 									</div>
 								</div>
@@ -600,7 +600,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							<div>
 								<label htmlFor="share-user-permission" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Quyền hạn nhóm người dùng
+									Quyền của nhóm người dùng
 								</label>
 								<select
 									id="share-user-permission"
@@ -608,8 +608,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 									onChange={(e) => setUserPermission(e.target.value as 'VIEW' | 'EDIT')}
 									className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
 								>
-									<option value="VIEW">Người xem (Chỉ được xem và tải)</option>
-									<option value="EDIT">Người chỉnh sửa (Xem, tải, tạo thư mục, thêm tệp)</option>
+									<option value="VIEW">Chỉ xem (Xem và tải xuống)</option>
+									<option value="EDIT">Chỉnh sửa (Xem, tải, tạo thư mục, thêm tệp)</option>
 								</select>
 							</div>
 
@@ -653,7 +653,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							{isFolder && !shareDetail?.is_inherited && !shareDetail?.has_parent_share && (
 								<p className="text-[11px] text-gray-500 dark:text-neutral-400">
-									Lưu ý: Thiết lập hoặc cập nhật trên thư mục sẽ áp dụng cho toàn bộ mục con và ghi đè cấu hình riêng bên trong.
+									Thiết lập trên thư mục sẽ áp dụng cho mọi mục con và ghi đè cấu hình riêng bên trong.
 								</p>
 							)}
 
@@ -687,7 +687,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 							<Lock className="size-3.5" />
 							<span>
 								{!shareDetail.is_inherited && shareDetail.has_parent_share
-									? `Đặt lại về thừa kế từ ${shareDetail.parent_share_node_name || 'thư mục cha'}`
+									? `Dùng lại quyền từ ${shareDetail.parent_share_node_name || 'thư mục cha'}`
 									: 'Hủy chia sẻ (Về riêng tư)'}
 							</span>
 						</button>
