@@ -2,6 +2,7 @@ package vn.edu.hust.kat.storageservice.service;
 
 import io.minio.*;
 import io.minio.errors.ErrorResponseException;
+import io.minio.messages.Item;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -9,9 +10,15 @@ import vn.edu.hust.kat.storageservice.config.MinioProperties;
 import vn.edu.hust.kat.storageservice.dto.response.MinioObjectResponse;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -94,6 +101,55 @@ public class MinioStorageService {
         }
     }
 
+    public String readObjectContent(String bucketName, String objectKey) {
+        if (bucketName == null || bucketName.isBlank() || objectKey == null || objectKey.isBlank()) {
+            throw new IllegalArgumentException("Bucket hoặc objectKey không hợp lệ");
+        }
+        try (InputStream stream = internalMinioClient.getObject(
+                GetObjectArgs.builder()
+                        .bucket(bucketName)
+                        .object(objectKey)
+                        .build()
+        )) {
+            byte[] bytes = stream.readNBytes(1024 * 1024); // Giới hạn đọc tối đa 1MB nội dung văn bản
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.error("Lỗi khi đọc nội dung object trên MinIO cho bucket={}, objectKey={}", bucketName, objectKey, e);
+            throw new RuntimeException("Không thể đọc nội dung tệp tin trên MinIO: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Mở InputStream để đọc trực tiếp dữ liệu object từ MinIO theo từng chunk.
+     * Người gọi phải tự đóng InputStream (try-with-resources) sau khi sử dụng.
+     */
+    public Optional<InputStream> openObjectStreamIfExists(String bucketName, String objectKey) {
+        if (bucketName == null || bucketName.isBlank() || objectKey == null || objectKey.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            InputStream stream = internalMinioClient.getObject(
+                    GetObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .build()
+            );
+            return Optional.of(stream);
+        } catch (ErrorResponseException e) {
+            String code = e.errorResponse() != null ? e.errorResponse().code() : null;
+            if ("NoSuchKey".equals(code) || "NoSuchBucket".equals(code)) {
+                log.warn("Object không tồn tại trên MinIO khi stream ZIP: bucket={}, key={}", bucketName, objectKey);
+                return Optional.empty();
+            }
+            log.error("Lỗi ErrorResponse từ MinIO khi mở stream cho bucket={}, objectKey={}, code={}",
+                    bucketName, objectKey, code, e);
+            throw new RuntimeException("Lỗi đọc object từ MinIO: " + e.getMessage(), e);
+        } catch (Exception e) {
+            log.error("Lỗi khi mở stream object trên MinIO cho bucket={}, objectKey={}", bucketName, objectKey, e);
+            throw new RuntimeException("Không thể mở stream object từ MinIO: " + e.getMessage(), e);
+        }
+    }
+
     public void deleteObject(String bucketName, String objectKey) {
         if (bucketName == null || objectKey == null || objectKey.isBlank()) {
             return;
@@ -133,6 +189,35 @@ public class MinioStorageService {
     }
 
     /**
+     * Liệt kê toàn bộ object keys nằm dưới một prefix trên MinIO (đệ quy).
+     */
+    public List<String> listObjectKeysByPrefix(String bucketName, String prefix) {
+        if (bucketName == null || bucketName.isBlank() || prefix == null || prefix.isBlank()) {
+            return Collections.emptyList();
+        }
+        String normalizedPrefix = normalizeFolderKey(prefix);
+        List<String> keys = new ArrayList<>();
+        try {
+            Iterable<Result<Item>> results = internalMinioClient.listObjects(
+                    ListObjectsArgs.builder()
+                            .bucket(bucketName)
+                            .prefix(normalizedPrefix)
+                            .recursive(true)
+                            .build()
+            );
+            for (Result<Item> result : results) {
+                Item item = result.get();
+                if (item != null && item.objectName() != null && !item.objectName().isBlank()) {
+                    keys.add(item.objectName());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể liệt kê các object trên MinIO với bucket={}, prefix={}", bucketName, normalizedPrefix, ex);
+        }
+        return keys;
+    }
+
+    /**
      * Sinh Presigned URL với quyền PUT để client tải file trực tiếp lên MinIO.
      * @param bucketName tên bucket
      * @param objectKey đường dẫn lưu file trên MinIO
@@ -165,15 +250,30 @@ public class MinioStorageService {
      * @return Presigned URL
      */
     public String generatePresignedDownloadUrl(String bucketName, String objectKey, int expirySeconds) {
+        return generatePresignedDownloadUrl(bucketName, objectKey, expirySeconds, null, false);
+    }
+
+    /**
+     * Sinh Presigned URL với quyền GET và tùy chọn ép buộc Content-Disposition (attachment để tải về, inline để preview).
+     */
+    public String generatePresignedDownloadUrl(String bucketName, String objectKey, int expirySeconds, String fileName, boolean isAttachment) {
         try {
-            return publicMinioClient.getPresignedObjectUrl(
-                    GetPresignedObjectUrlArgs.builder()
-                            .method(Http.Method.GET)
-                            .bucket(bucketName)
-                            .object(objectKey)
-                            .expiry(expirySeconds, TimeUnit.SECONDS)
-                            .build()
-            );
+            GetPresignedObjectUrlArgs.Builder builder = GetPresignedObjectUrlArgs.builder()
+                    .method(Http.Method.GET)
+                    .bucket(bucketName)
+                    .object(objectKey)
+                    .expiry(expirySeconds, TimeUnit.SECONDS);
+
+            if (fileName != null && !fileName.isBlank()) {
+                java.util.Map<String, String> queryParams = new java.util.HashMap<>();
+                String disposition = isAttachment ? "attachment" : "inline";
+                // Đảm bảo escape dấu nháy kép trong fileName
+                String safeFileName = fileName.replace("\"", "\\\"");
+                queryParams.put("response-content-disposition", disposition + "; filename=\"" + safeFileName + "\"");
+                builder.extraQueryParams(queryParams);
+            }
+
+            return publicMinioClient.getPresignedObjectUrl(builder.build());
         } catch (Exception e) {
             log.error("Lỗi khi tạo presigned download URL cho bucket={}, key={}", bucketName, objectKey, e);
             throw new RuntimeException("Không thể tạo URL tải xuống cho file: " + e.getMessage(), e);

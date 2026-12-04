@@ -1,5 +1,6 @@
 package vn.edu.hust.kat.userservice.config;
 
+import org.springframework.security.config.Customizer;
 import vn.edu.hust.kat.userservice.filter.GatewayAuthFilter;
 import vn.edu.hust.kat.userservice.filter.RateLimitFilter;
 import vn.edu.hust.kat.userservice.filter.RequestIdFilter;
@@ -47,6 +48,9 @@ public class SecurityConfig {
     @Value("${app.cors.allowed-origins}")
     private String allowedOrigins;
 
+    @Value("${app.cors.allowed-headers}")
+    private String allowedHeaders;
+
     @Value("${app.cors.allowed-methods}")
     private String allowedMethods;
 
@@ -70,8 +74,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+                .cors(AbstractHttpConfigurer::disable)
                 .csrf(AbstractHttpConfigurer::disable)
-                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
@@ -93,11 +97,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));
-        config.setAllowedMethods(Arrays.asList(allowedMethods.split(",")));
+        config.setAllowedOrigins(List.of("*"));
+        config.setAllowedMethods(List.of("*"));
         config.setAllowedHeaders(List.of("*"));
-        config.setAllowCredentials(allowCredentials);
-        config.setMaxAge(maxAge);
+//        config.setAllowCredentials(allowCredentials);
+//        config.setMaxAge(maxAge);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

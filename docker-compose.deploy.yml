@@ -1,0 +1,7 @@
+name: agentic-cloud-platform
+
+include:
+  - docker/deploy.yaml
+  - docker/docker-compose.network.yml
+  - backend/docker-compose.yml
+  - frontend/docker-compose.yml

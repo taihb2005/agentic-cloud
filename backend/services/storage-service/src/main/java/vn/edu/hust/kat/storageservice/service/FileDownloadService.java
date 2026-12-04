@@ -27,6 +27,7 @@ public class FileDownloadService {
     private final FsNodeRepository fsNodeRepository;
     private final MinioStorageService minioStorageService;
     private final MinioProperties minioProperties;
+    private final NodeReadAuthorizationService nodeReadAuthorizationService;
 
     /**
      * Tạo danh sách Presigned Download URL cho các node file được yêu cầu.
@@ -37,6 +38,15 @@ public class FileDownloadService {
      */
     @Transactional(readOnly = true)
     public DownloadUrlsResponse getDownloadUrls(UUID userId, DownloadUrlRequest request) {
+        return getDownloadUrls(userId, request, true);
+    }
+
+    @Transactional(readOnly = true)
+    public DownloadUrlsResponse getDownloadUrls(
+            UUID userId,
+            DownloadUrlRequest request,
+            boolean isAttachment
+    ) {
         if (userId == null) {
             throw new BadRequestException("User ID không hợp lệ");
         }
@@ -58,19 +68,16 @@ public class FileDownloadService {
                 throw new BadRequestException("node_id không hợp lệ: " + rawNodeId);
             }
 
-            // Tìm node trong DB và xác thực quyền sở hữu
+            // Tìm node trong DB và xác thực quyền đọc (Chủ sở hữu hoặc được chia sẻ)
             FsNode node = fsNodeRepository.findById(nodeId)
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Không tìm thấy file với node_id=" + rawNodeId));
 
+            nodeReadAuthorizationService.verifyReadAccess(userId, node);
+
             // Chỉ cho phép tải file (không phải folder)
             if (Boolean.TRUE.equals(node.getIsFolder())) {
-                throw new BadRequestException("node_id=" + rawNodeId + " là thư mục, không thể tải xuống.");
-            }
-
-            // Kiểm tra quyền sở hữu: chỉ chủ sở hữu mới được tạo download URL
-            if (!userId.equals(node.getUser().getId())) {
-                throw new BadRequestException("Bạn không có quyền truy cập file với node_id=" + rawNodeId);
+                throw new BadRequestException("node_id=" + rawNodeId + " là thư mục, không thể tải xuống qua API presigned file.");
             }
 
             // Chỉ cho phép tải các file đang ACTIVE
@@ -86,11 +93,13 @@ public class FileDownloadService {
                         "Không tìm thấy file vật lý trên hệ thống lưu trữ cho node_id=" + rawNodeId);
             }
 
-            // Tạo Presigned GET URL
+            // Tạo Presigned GET URL (kèm Content-Disposition header nếu tải về máy)
             String presignedUrl = minioStorageService.generatePresignedDownloadUrl(
                     node.getStorageBucketName(),
                     node.getS3ObjectKey(),
-                    expirySeconds
+                    expirySeconds,
+                    node.getName(),
+                    isAttachment
             );
 
             Instant expiresAt = Instant.now().plusSeconds(expirySeconds);

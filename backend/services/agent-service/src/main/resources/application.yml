@@ -1,0 +1,93 @@
+spring:
+  application:
+    name: agent-service
+  profiles:
+    active: ${AGENT_SPRING_PROFILES_ACTIVE}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  threads:
+    virtual:
+      enabled: true
+
+  grpc:
+    server:
+      enabled: ${AGENT_GRPC_SERVER_ENABLED:false}
+    client:
+      channel:
+        storage:
+          target: "${STORAGE_GRPC_TARGET:localhost:9093}"
+
+server:
+  port: 8083
+
+app:
+  llm:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      base-url: ${OPENAI_BASE_URL}
+      model-name: ${OPENAI_MODEL_NAME}
+      embedding-model: ${OPENAI_EMBEDDING_MODEL}
+
+  agent:
+    prompts:
+      tools-location: ${AGENT_TOOL_PROMPTS_LOCATION:classpath:prompts/tool-prompts.yml}
+    memory:
+      max-messages: ${AGENT_MEMORY_MAX_MESSAGES}
+      session-ttl-minutes: ${AGENT_MEMORY_SESSION_TTL_MINUTES}
+      min-score: ${AGENT_MEMORY_MIN_SCORE}
+      rag-max-results: ${AGENT_MEMORY_RAG_MAX_RESULTS}
+    pgvector:
+      enabled: ${PGVECTOR_ENABLED}
+      table: ${PGVECTOR_TABLE}
+      dimension: ${PGVECTOR_DIMENSION}
+      use-index: ${PGVECTOR_USE_INDEX}
+      index-list-size: ${PGVECTOR_INDEX_LIST_SIZE}
+      create-table: ${PGVECTOR_CREATE_TABLE}
+      drop-table-first: ${PGVECTOR_DROP_TABLE_FIRST}
+
+  minio:
+    endpoint: ${STORAGE_MINIO_ENDPOINT}
+    access-key: ${STORAGE_MINIO_ROOT_USER}
+    secret-key: ${STORAGE_MINIO_ROOT_PASSWORD}
+    default-bucket: ${STORAGE_MINIO_DEFAULT_BUCKET}
+
+  kafka:
+    topics:
+      minio-events: "${STORAGE_MINIO_EVENTS_TOPIC:minio.events.object-created}"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+
+logging:
+  level:
+    root: INFO
+    vn.edu.hust.kat.agentservice: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"

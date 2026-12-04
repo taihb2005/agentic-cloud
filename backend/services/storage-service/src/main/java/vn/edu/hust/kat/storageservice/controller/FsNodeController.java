@@ -20,6 +20,7 @@ import vn.edu.hust.kat.storageservice.entity.FsUser;
 import vn.edu.hust.kat.storageservice.service.FsNodeFolderService;
 import vn.edu.hust.kat.storageservice.service.FsNodeService;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,21 +35,24 @@ public class FsNodeController {
     private final FsNodeFolderService fsFolderService;
 
     @GetMapping
-    @Operation(summary = "Lấy danh sách file/folder con (Duyệt thư mục)")
+    @Operation(summary = "Lấy danh sách file/folder con (Duyệt thư mục) hoặc tìm kiếm trên toàn bộ workspace")
     public ResponseEntity<ApiResponse<PagedResponse<NodeResponse>>> getChildNodes(
             @AuthenticationPrincipal FsUser user,
 
-            @Parameter(description = "ID của thư mục cha (null/bỏ trống để lấy thư mục gốc)")
+            @Parameter(description = "ID của thư mục cha (bỏ trống để lấy thư mục gốc khi duyệt, hoặc tìm trên toàn bộ workspace khi đi kèm bộ lọc)")
             @RequestParam(value = "parent_id", required = false) String parentId,
 
             @Parameter(description = "Bộ lọc loại node (FILE hoặc FOLDER)")
             @RequestParam(value = "node_type", required = false) String nodeType,
 
-            @Parameter(description = "Bộ lọc tên thư mục hoặc file trong thư mục hiện tại")
+            @Parameter(description = "Bộ lọc tên thư mục hoặc file")
             @RequestParam(value = "name", required = false) String name,
 
-            @Parameter(description = "Bộ lọc loại file")
+            @Parameter(description = "Bộ lọc loại file theo MIME type")
             @RequestParam(value = "mime_type", required = false) String mimeType,
+
+            @Parameter(description = "Tìm kiếm đệ quy mọi cấp thư mục con (mặc định tự động bật khi không truyền parent_id nhưng có bộ lọc tìm kiếm)")
+            @RequestParam(value = "recursive", required = false) Boolean recursive,
 
             @Parameter(description = "Trang hiện tại (bắt đầu từ 0)")
             @RequestParam(value = "page", defaultValue = "0") int page,
@@ -61,8 +65,8 @@ public class FsNodeController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
 
-        log.info("Lấy danh sách file/folder con: userId={}, parentId={}, nodeType={}, name={}, mimeType={}, page={}, size={}, sort={}",
-                userId, parentId, nodeType, name, mimeType, page, size, sorts.toString());
+        log.info("Lấy danh sách/tìm kiếm file/folder: userId={}, parentId={}, nodeType={}, name={}, mimeType={}, recursive={}, page={}, size={}, sort={}",
+                userId, parentId, nodeType, name, mimeType, recursive, page, size, sorts.toString());
 
         PagedResponse<NodeResponse> response = fsNodeService.getChildNodes(
                 userId,
@@ -70,12 +74,26 @@ public class FsNodeController {
                 nodeType,
                 name,
                 mimeType,
+                recursive,
                 page,
                 size,
                 sorts
         );
 
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thành công", response));
+    }
+
+    @GetMapping("/starred")
+    @Operation(summary = "Lấy danh sách file/folder đã gắn sao")
+    public ResponseEntity<ApiResponse<PagedResponse<NodeResponse>>> getStarredNodes(
+            @AuthenticationPrincipal FsUser user,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(value = "sort", defaultValue = "updated_at,desc") List<String> sorts
+    ) {
+        UUID userId = (user != null) ? user.getId() : null;
+        PagedResponse<NodeResponse> response = fsNodeService.getStarredNodes(userId, page, size, sorts);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách gắn sao thành công", response));
     }
 
     @GetMapping("/{id}")
@@ -97,7 +115,7 @@ public class FsNodeController {
     public ResponseEntity<ApiResponse<NodeResponse>> updateNode(
             @AuthenticationPrincipal FsUser user,
             @Valid @PathVariable String id,
-            @Valid@RequestBody UpdateNodeRequest request
+            @Valid @RequestBody UpdateNodeRequest request
     ) {
         UUID userId = (user != null) ? user.getId() : null;
 
@@ -113,11 +131,17 @@ public class FsNodeController {
     @Operation(summary = "Đưa danh sách node vào thùng rác (Xóa mềm)")
     public ResponseEntity<ApiResponse<BatchOperationResponse<DeleteResult, NodeFailureResult>>> softDeleteNodes(
             @AuthenticationPrincipal FsUser user,
-            @Valid @RequestBody BatchNodesRequest request
+            @RequestParam(value = "node_ids", required = false) List<String> nodeIdsParam,
+            @RequestBody(required = false) BatchNodesRequest request
     ) {
         UUID userId = (user != null) ? user.getId() : null;
 
-        List<String> nodeIds = (request != null && request.getNodeIds() != null) ? request.getNodeIds() : List.of();
+        List<String> nodeIds = new ArrayList<>();
+        if (request != null && request.getNodeIds() != null && !request.getNodeIds().isEmpty()) {
+            nodeIds.addAll(request.getNodeIds());
+        } else if (nodeIdsParam != null && !nodeIdsParam.isEmpty()) {
+            nodeIds.addAll(nodeIdsParam);
+        }
         log.info("Xóa mềm nodes: userId={}, nodeIds={}", userId, nodeIds);
 
         BatchOperationResponse<DeleteResult, NodeFailureResult> response = fsNodeService.softDeleteNodes(userId, nodeIds);

@@ -2,7 +2,9 @@
   <dictionary name="project">
     <words>
       <w>acks</w>
+      <w>globalcors</w>
       <w>hust</w>
+      <w>undoables</w>
     </words>
   </dictionary>
 </component>

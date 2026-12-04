@@ -15,8 +15,10 @@ import vn.edu.hust.kat.storageservice.entity.FsUser;
 
 import java.time.LocalDateTime;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -27,9 +29,40 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
 
     boolean existsByParentAndName(FsNode parent, String name);
 
+    @Query("""
+        SELECT n FROM FsNode n
+        WHERE n.user.id = :userId
+          AND n.parent.id = :parentId
+          AND n.name = :name
+          AND n.deletedAt IS NULL
+          AND (n.nodeStatus IS NULL OR n.nodeStatus != 'DELETED')
+        """)
+    Optional<FsNode> findActiveNodeByParentIdAndName(
+            @Param("userId") UUID userId,
+            @Param("parentId") Long parentId,
+            @Param("name") String name
+    );
+
     Optional<FsNode> findFirstByFileHashAndNodeStatusAndDeletedAtIsNull(String fileHash, FsNode.Status nodeStatus);
 
     Optional<FsNode> findByS3ObjectKeyAndNodeStatus(String s3ObjectKey, FsNode.Status nodeStatus);
+
+    @Query(value = """
+       SELECT n.* FROM fs_nodes n
+       WHERE n.user_id = :userId 
+          AND n.is_starred = true 
+          AND n.deleted_at IS NULL 
+          AND (n.node_status IS NULL OR n.node_status != 'DELETED')
+       """,
+            countQuery = """
+        SELECT count(*) FROM fs_nodes n
+        WHERE n.user_id = :userId
+          AND n.is_starred = true
+          AND n.deleted_at IS NULL
+          AND (n.node_status IS NULL OR n.node_status != 'DELETED')
+        """,
+            nativeQuery = true)
+    Page<FsNode> findStarredNodes(@Param("userId") UUID userId, Pageable pageable);
 
     void deleteById(@NonNull Long id);
 
@@ -68,11 +101,25 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
             @Param("descendantNodeId") Long descendantNodeId
     );
 
+    default Page<FsNode> findChildNodesWithLtree(
+            UUID userId,
+            String parentPath,
+            Boolean isFolder,
+            String name,
+            String mimeType,
+            Pageable pageable
+    ) {
+        return findChildNodesWithLtree(userId, parentPath, isFolder, name, mimeType, false, pageable);
+    }
+
     @Query(value = """
         SELECT * FROM fs_nodes 
         WHERE user_id = :userId 
           AND path <@ CAST(:parentPath AS ltree) 
-          AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1 
+          AND (
+              (CAST(:recursive AS boolean) = true AND path <> CAST(:parentPath AS ltree))
+              OR (CAST(:recursive AS boolean) = false AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1)
+          )
           AND deleted_at IS NULL 
           AND (node_status IS NULL OR node_status != 'DELETED') 
           AND (CAST(:isFolder AS boolean) IS NULL OR is_folder = CAST(:isFolder AS boolean)) 
@@ -83,7 +130,10 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
         SELECT count(*) FROM fs_nodes 
         WHERE user_id = :userId 
           AND path <@ CAST(:parentPath AS ltree) 
-          AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1 
+          AND (
+              (CAST(:recursive AS boolean) = true AND path <> CAST(:parentPath AS ltree))
+              OR (CAST(:recursive AS boolean) = false AND nlevel(path) = nlevel(CAST(:parentPath AS ltree)) + 1)
+          )
           AND deleted_at IS NULL 
           AND (node_status IS NULL OR node_status != 'DELETED') 
           AND (CAST(:isFolder AS boolean) IS NULL OR is_folder = CAST(:isFolder AS boolean)) 
@@ -97,6 +147,7 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
             @Param("isFolder") Boolean isFolder,
             @Param("name") String name,
             @Param("mimeType") String mimeType,
+            @Param("recursive") boolean recursive,
             Pageable pageable
     );
 
@@ -317,4 +368,45 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
           AND (deleted_at IS NOT NULL OR node_status = 'DELETED')
     """, nativeQuery = true)
     int deleteAllTrashByUserId(@Param("userId") UUID userId);
+
+    @Query(value = """
+        SELECT * FROM fs_nodes
+        WHERE user_id = :userId
+    """, nativeQuery = true)
+    List<FsNode> findAllByUserId(@Param("userId") UUID userId);
+
+    @Query(value = """
+        SELECT * FROM fs_nodes
+        WHERE user_id = :ownerId
+          AND path <@ CAST(:folderPath AS ltree)
+          AND deleted_at IS NULL
+          AND (
+              (is_folder = true AND (node_status IS NULL OR node_status = 'ACTIVE'))
+              OR (is_folder = false AND node_status = 'ACTIVE')
+          )
+        ORDER BY nlevel(path) ASC, is_folder DESC, name ASC
+        """, nativeQuery = true)
+    List<FsNode> findActiveSubtreeByPath(
+            @Param("ownerId") UUID ownerId,
+            @Param("folderPath") String folderPath
+    );
+
+    @Query(value = """
+        SELECT DISTINCT s3_object_key
+        FROM fs_nodes
+        WHERE user_id <> :userId
+          AND s3_object_key IS NOT NULL
+          AND s3_object_key IN (:objectKeys)
+    """, nativeQuery = true)
+    Set<String> findObjectKeysReferencedByOtherUsers(
+            @Param("userId") UUID userId,
+            @Param("objectKeys") Collection<String> objectKeys
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        DELETE FROM fs_nodes
+        WHERE user_id = :userId
+    """, nativeQuery = true)
+    int deleteAllByUserId(@Param("userId") UUID userId);
 }

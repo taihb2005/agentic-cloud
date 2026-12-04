@@ -4,6 +4,10 @@ Tài liệu này mô tả chi tiết toàn bộ các RESTful API của dịch v�
 
 ---
 
+```json
+
+```
+
 ## 1. Tổng quan Kiến trúc & Thông tin Mạng
 
 - **Cổng dịch vụ nội bộ (Internal Port):** `8082` (`http://localhost:8082`)
@@ -90,8 +94,9 @@ Các mã lỗi nghiệp vụ chuẩn trong `OperationFailure` (`FailureCode`):
 | | `GET` | `/storage-service/storage/users/storage/{id}` | Lấy metadata không gian lưu trữ và node gốc của user |
 | | `POST` | `/storage-service/storage/users/init` | Khởi tạo storage và thư mục root cho user |
 | | `POST` | `/storage-service/storage/users/{userId}/init` | Khởi tạo nhanh storage bằng path variable |
-| **Quản lý Thư mục** | `POST` | `/storage-service/nodes/folders` | Tạo mới một thư mục con |
-| **Duyệt & Thao tác Node** | `GET` | `/storage-service/nodes` | Duyệt danh sách file/folder con (hỗ trợ lọc và phân trang) |
+| **Quản lý Thư mục** | `POST` | `/storage-service/nodes/folders` | Tạo mới một thư mục con đơn lẻ |
+| | `POST` | `/storage-service/nodes/folders/recursive` | Tạo cây thư mục đệ quy theo đường dẫn (tối đa 10 cấp) |
+| **Duyệt & Thao tác Node** | `GET` | `/storage-service/nodes` | Duyệt danh sách file/folder con hoặc tìm kiếm trên toàn bộ workspace (hỗ trợ lọc và phân trang) |
 | | `GET` | `/storage-service/nodes/{id}` | Lấy thông tin metadata chi tiết của một node |
 | | `PATCH` | `/storage-service/nodes/{id}` | Đổi tên hoặc cập nhật trạng thái quan trọng (starred) |
 | | `DELETE` | `/storage-service/nodes` | Xóa mềm danh sách node (chuyển vào thùng rác) |
@@ -101,6 +106,8 @@ Các mã lỗi nghiệp vụ chuẩn trong `OperationFailure` (`FailureCode`):
 | | `DELETE` | `/storage-service/nodes/trash/permanent` | Xóa vĩnh viễn các node hoặc dọn sạch thùng rác |
 | **Tải lên Tệp (Upload)** | `POST` | `/storage-service/files/upload-urls` | Xin cấp Presigned URL để upload file lên MinIO |
 | **Tải xuống Tệp (Download)** | `POST` | `/storage-service/files/download-urls` | Xin cấp Presigned URL để tải file từ MinIO |
+| | `GET` | `/storage-service/nodes/folders/{id}/download` | Tải toàn bộ một thư mục dưới dạng ZIP (HTTP Streaming) |
+| | `POST` | `/storage-service/files/download-zip` | Tải nhiều tệp và/hoặc thư mục dưới dạng một tệp ZIP (Streaming) |
 | **Chia sẻ File/Folder & Phân quyền** | `POST` | `/storage-service/nodes/{id}/share` | Thiết lập chia sẻ (`USER_GROUP` hoặc `PUBLIC_LINK`) với đúng 1 quyền (`VIEW`/`EDIT`) |
 | | `GET` | `/storage-service/nodes/{id}/share` | Xem chi tiết cấu hình chia sẻ hiện tại (Chỉ Chủ sở hữu) |
 | | `PUT` | `/storage-service/nodes/{id}/share/users` | Cập nhật danh sách user hoặc đổi quyền nhóm user |
@@ -109,6 +116,8 @@ Các mã lỗi nghiệp vụ chuẩn trong `OperationFailure` (`FailureCode`):
 | | `POST` | `/storage-service/nodes/{id}/verify-password` | Nhập mật khẩu để mở khóa node và nhận `share_access_token` |
 | | `GET` | `/storage-service/nodes/shared-with-me` | Danh sách file/folder được chia sẻ với user hiện tại |
 | | `GET` | `/storage-service/shares/public/{token}` | Xem thông tin và truy cập file/folder qua Public Link |
+| | `GET` | `/storage-service/shares/public/{shareToken}/download-folder` | Tải thư mục công khai (hoặc thư mục con) dạng ZIP (Streaming) |
+| | `POST` | `/storage-service/shares/public/{shareToken}/download-zip` | Tải nhiều tệp/thư mục trong phạm vi public link dạng ZIP (Streaming) |
 | *(Xem đặc tả chi tiết tại [node_sharing.md](storage/node_sharing.md))* | | | |
 
 ---
@@ -207,7 +216,7 @@ Base route: `/storage-service/storage/users` (hoặc `/storage/users`)
 
 Base route: `/storage-service/nodes/folders`
 
-#### 4.2.1. Tạo thư mục mới
+#### 4.2.1. Tạo thư mục đơn lẻ
 
 - **Endpoint:** `POST /storage-service/nodes/folders`
 - **Header:** `X-User-Id`
@@ -222,7 +231,7 @@ Base route: `/storage-service/nodes/folders`
 
 | Trường | Kiểu | Bắt buộc | Mô tả |
 |---|---|:---:|---|
-| `name` | string | Có | Tên thư mục cần tạo |
+| `name` | string | Có | Tên thư mục đơn lẻ cần tạo (không chứa dấu `/` hoặc `\`) |
 | `parent_id` | string | Không | ID thư mục cha. Để `null` hoặc không truyền để tạo tại Root |
 
 - **Response `200 OK` (`ApiResponse<NodeResponse>`):**
@@ -252,6 +261,79 @@ Base route: `/storage-service/nodes/folders`
 }
 ```
 
+#### 4.2.2. Tạo cây thư mục đệ quy (Recursive Folder Creation)
+
+Tạo một chuỗi thư mục lồng nhau theo đường dẫn phân tách bởi dấu `/` (ví dụ: `"Du-an-2026/Tai-lieu/Bao-cao-Q1"`, tối đa **10 cấp**).
+- **Quy tắc xử lý từng cấp:**
+  - Nếu thư mục cha trung gian trên đường dẫn đã tồn tại (và là `FOLDER`), hệ thống sẽ tự động **tái sử dụng** thư mục đó để đi tiếp cấp con.
+  - Nếu một cấp trung gian đã tồn tại nhưng là `FILE`, hoặc thư mục lá cuối cùng đã tồn tại, hệ thống trả về lỗi `400 Bad Request` và tự động rollback toàn bộ các cấp vừa tạo trong phiên đó (cả trên Database và MinIO).
+
+- **Endpoint:** `POST /storage-service/nodes/folders/recursive`
+- **Header:** `X-User-Id`
+- **Request Body (`CreateRecursiveFolderRequest`):**
+
+```json
+{
+  "path": "Du-an-2026/Tai-lieu/Bao-cao-Q1",
+  "parent_id": "1"
+}
+```
+
+| Trường | Kiểu | Bắt buộc | Mô tả |
+|---|---|:---:|---|
+| `path` | string | Có | Đường dẫn thư mục tương đối phân tách bằng `/` (tối đa 10 cấp). Hỗ trợ alias: `folder_path`, `folderPath`, `name` |
+| `parent_id` | string | Không | ID thư mục cha nơi bắt đầu tạo. Để `null`, bỏ trống hoặc `"root"` để bắt đầu từ Root. Alias: `parentId` |
+
+- **Response `200 OK` (`ApiResponse<RecursiveFolderCreationResponse>`):**
+
+```json
+{
+  "success": true,
+  "message": "Tạo thư mục đệ quy thành công",
+  "code": 200,
+  "data": {
+    "leaf_node": {
+      "id": 15,
+      "parent_id": 14,
+      "path": "root.1.13.14.15",
+      "name": "Bao-cao-Q1",
+      "is_folder": true,
+      "node_status": "ACTIVE",
+      "mime_type": null,
+      "size_bytes": 0,
+      "etag": "\"d41d8cd98f00b204e9800998ecf8427e\"",
+      "file_hash": null,
+      "is_starred": false,
+      "created_at": "2026-10-30T10:18:00",
+      "updated_at": "2026-10-30T10:18:00",
+      "deleted_at": null
+    },
+    "first_created_node_id": 14,
+    "created_count": 2,
+    "reused_count": 1,
+    "created_nodes": [
+      {
+        "id": 14,
+        "parent_id": 13,
+        "path": "root.1.13.14",
+        "name": "Tai-lieu",
+        "is_folder": true,
+        "node_status": "ACTIVE"
+      },
+      {
+        "id": 15,
+        "parent_id": 14,
+        "path": "root.1.13.14.15",
+        "name": "Bao-cao-Q1",
+        "is_folder": true,
+        "node_status": "ACTIVE"
+      }
+    ]
+  },
+  "timestamp": "2026-10-30T10:18:00Z"
+}
+```
+
 ---
 
 ### 4.3. Nhóm Duyệt & Thao tác Node (`FsNodeController`)
@@ -259,17 +341,22 @@ Base route: `/storage-service/nodes/folders`
 Base route: `/storage-service/nodes`  
 Header bắt buộc: `X-User-Id: <UUID>`
 
-#### 4.3.1. Lấy danh sách file/folder con (Duyệt thư mục)
+#### 4.3.1. Lấy danh sách file/folder con & Tìm kiếm trên toàn bộ Workspace
 
 - **Endpoint:** `GET /storage-service/nodes`
+- **Cơ chế Phạm vi Tìm kiếm (Browse vs. Workspace Search):**
+  - **Duyệt thư mục (Direct Children):** Khi không truyền bộ lọc tìm kiếm (hoặc truyền cụ thể `parent_id` như `"12"` hay `"root"` với `recursive` không bật), API chỉ trả về các file/folder con trực tiếp của thư mục cha đó (`nlevel + 1`).
+  - **Tìm kiếm toàn bộ Workspace (Workspace-wide Search):** Khi `parent_id` để trống (`null` / `""`) **và** có ít nhất một bộ lọc tìm kiếm (`name`, `node_type`, hoặc `mime_type`), hệ thống tự động tìm kiếm đệ quy trên toàn bộ workspace của người dùng (bỏ qua node gốc `root`).
+  - **Ép buộc tìm kiếm đệ quy (`recursive`):** Có thể truyền trực tiếp `recursive=true` để tìm kiếm đệ quy toàn bộ cây thư mục con bên dưới một `parent_id` bất kỳ, hoặc `recursive=false` để chỉ tìm ở cấp con trực tiếp.
 - **Query Parameters:**
 
 | Tham số | Kiểu | Mặc định | Mô tả |
 |---|---|:---:|---|
-| `parent_id` | string | `null` | ID thư mục cha (bỏ trống để lấy thư mục gốc) |
+| `parent_id` | string | `null` | ID thư mục cha (bỏ trống để lấy thư mục gốc khi duyệt, hoặc tìm trên toàn bộ workspace khi đi kèm bộ lọc; truyền `"root"` để cố định chỉ ở thư mục gốc) |
 | `node_type` | string | `null` | Lọc theo loại node: `FILE` hoặc `FOLDER` |
-| `name` | string | `null` | Lọc theo tên file/thư mục |
+| `name` | string | `null` | Lọc theo tên file/thư mục (không phân biệt hoa thường) |
 | `mime_type` | string | `null` | Lọc theo MIME type (ví dụ `application/pdf`) |
+| `recursive` | boolean | `null` | Tìm kiếm đệ quy mọi cấp thư mục con (mặc định tự động = `true` khi `parent_id` trống và có bộ lọc tìm kiếm) |
 | `page` | integer | `0` | Chỉ số trang |
 | `size` | integer | `20` | Kích thước trang |
 | `sort` | string/list | `name,asc` | Tiêu chí sắp xếp |
@@ -589,6 +676,25 @@ Header bắt buộc: `X-User-Id: <UUID>`
   "timestamp": "2026-10-30T10:30:00Z"
 }
 ```
+
+#### 4.6.2. Tải xuống một Thư mục dưới dạng ZIP (`FolderDownloadController`)
+
+- **Endpoint:** `GET /storage-service/nodes/folders/{id}/download` (hỗ trợ `/nodes/folders/{id}/download`)
+- **Headers:** `X-User-Id: <UUID>` *(Bắt buộc)*, `X-Share-Access-Token: <token>` *(Tùy chọn cho shared node có mật khẩu)*
+- **Response `200 OK` (`application/zip`):** Stream trực tiếp nội dung thư mục (bao gồm thư mục rỗng) qua `StreamingResponseBody` với headers `Content-Disposition`, `X-Zip-File-Count`, `X-Zip-Total-Bytes`, `X-Zip-Skipped-Count`. Lỗi trước khi stream trả HTTP status thực tế (`400`/`403`/`404`/`413`/`429`) dạng JSON `ApiResponse`.
+
+#### 4.6.3. Tải xuống nhiều Tệp và/hoặc Thư mục dưới dạng ZIP (`FolderDownloadController`)
+
+- **Endpoint:** `POST /storage-service/files/download-zip` (hỗ trợ `/files/download-zip`)
+- **Headers:** `X-User-Id: <UUID>` *(Bắt buộc)*, `X-Share-Access-Token: <token1,token2>` *(Tùy chọn)*
+- **Request Body (`DownloadZipRequest`):**
+  ```json
+  {
+    "node_ids": ["12", "18", "25"],
+    "archive_name": "tai-lieu-du-an"
+  }
+  ```
+- **Giới hạn mặc định:** Tối đa `100` ID mỗi request (`@Size(max=100)`), tối đa `1000` tệp và `500 MB` trong cây giải nén (`413`), tối đa `2` luồng đồng thời mỗi user / `10` luồng toàn hệ thống (`429`). Tự động gộp tổ tiên/con lồng nhau, chống Zip Slip và khử trùng tên không phân biệt hoa thường.
 
 ---
 

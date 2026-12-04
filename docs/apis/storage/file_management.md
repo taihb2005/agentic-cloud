@@ -1,6 +1,6 @@
 # Nhóm API Tải lên & Tải xuống Tệp (Storage Service)
 
-Tài liệu này mô tả chi tiết các RESTful API phục vụ luồng upload và download file thông qua cơ chế Presigned URL của hệ thống lưu trữ MinIO/S3, giúp client truyền nhận dữ liệu trực tiếp với object storage mà không làm nghẽn băng thông của backend. Dữ liệu được đồng bộ trực tiếp từ source code các controller (`FileUploadController`, `FileDownloadController`) và các DTO liên quan.
+Tài liệu này mô tả chi tiết các RESTful API phục vụ luồng upload và download file thông qua cơ chế Presigned URL của hệ thống lưu trữ MinIO/S3, cũng như luồng **streaming nén ZIP trực tiếp (HTTP Streaming ZIP)** khi tải toàn bộ thư mục hoặc nhiều tệp/thư mục cùng lúc. Dữ liệu được đồng bộ trực tiếp từ source code các controller (`FileUploadController`, `FileDownloadController`, `FolderDownloadController`) và các DTO liên quan.
 
 ---
 
@@ -16,9 +16,14 @@ Tài liệu này mô tả chi tiết các RESTful API phục vụ luồng upload
 4. **MinIO** phát sinh sự kiện `s3:ObjectCreated:*` đẩy vào topic Kafka; service lưu trữ lắng nghe sự kiện để kích hoạt chuyển đổi trạng thái node sang `ACTIVE` và tính toán hạn mức quota chính xác.
 
 ### 1.2. Luồng Tải xuống (Download Flow)
-1. **Client** gửi danh sách `node_id` cần tải về tới `POST /storage-service/files/download-urls`.
-2. **Backend** xác thực quyền sở hữu của user đối với từng node, sinh Presigned URL (HTTP `GET`) có thời hạn xác định (ví dụ 15 phút).
-3. **Client** dùng URL này để tải dữ liệu trực tiếp từ MinIO.
+1. **Tải từng tệp (Presigned URL):**
+   - **Client** gửi danh sách `node_id` cần tải về tới `POST /storage-service/files/download-urls`.
+   - **Backend** xác thực quyền đọc (Chủ sở hữu hoặc người được chia sẻ hợp lệ, kèm `X-Share-Access-Token` nếu node có mật khẩu), sinh Presigned URL (HTTP `GET`) có thời hạn xác định (ví dụ 15 phút).
+   - **Client** dùng URL này để tải dữ liệu trực tiếp từ MinIO.
+2. **Tải thư mục hoặc nhiều tệp/thư mục (Streaming ZIP):**
+   - **Client** gọi `GET /storage-service/nodes/folders/{id}/download` (1 thư mục) hoặc `POST /storage-service/files/download-zip` (nhiều tệp/thư mục).
+   - **Backend** kiểm tra quyền, lập kế hoạch cây tệp trong giao dịch read-only ngắn rồi giải phóng kết nối DB trước khi mở stream MinIO và ghi trực tiếp vào `ZipOutputStream` qua `StreamingResponseBody` (không tạo file tạm trên đĩa hay MinIO).
+   - Trường hợp lỗi trước khi stream bắt đầu, endpoint ZIP trả HTTP status thực tế (`400`, `403`, `404`, `413`, `429`, `500`) với body JSON chuẩn `ApiResponse`.
 
 ---
 
@@ -102,6 +107,8 @@ Yêu cầu hệ thống cấp danh sách Presigned GET URL để tải file từ
 - **Controller:** `FileDownloadController.getDownloadUrls`
 - **Headers bắt buộc:**
   - `X-User-Id`: UUID của người dùng
+- **Headers tùy chọn:**
+  - `X-Share-Access-Token`: Token mở khóa mật khẩu nếu tải tệp được chia sẻ có bảo vệ mật khẩu (hỗ trợ nhiều token phân cách bằng dấu phẩy `,`)
 - **Đầu vào (Request Body - `DownloadUrlRequest`):**
 
 ```json
@@ -162,11 +169,67 @@ Yêu cầu hệ thống cấp danh sách Presigned GET URL để tải file từ
 
 ---
 
-## 4. Các Mã Lỗi Thường Gặp
+## 4. API Tải xuống Thư mục & Nhiều Tệp/Thư mục dạng ZIP (Streaming ZIP)
+
+Hỗ trợ cả chủ sở hữu (Owner) và người được chia sẻ (`USER_GROUP` — trực tiếp hoặc kế thừa từ thư mục cha). Hệ thống stream thẳng dữ liệu nhị phân `application/zip` qua HTTP chunked transfer (`StreamingResponseBody`), không lưu file `.zip` tạm trên ổ đĩa server hay MinIO.
+
+### 4.1. Tải toàn bộ một Thư mục (`GET /storage-service/nodes/folders/{id}/download`)
+
+- **Method & Endpoint:** `GET /storage-service/nodes/folders/{id}/download` (hỗ trợ cả `/nodes/folders/{id}/download`)
+- **Controller:** `FolderDownloadController.downloadFolder`
+- **Path Params:**
+  - `id`: ID của thư mục cần tải xuống (`ACTIVE`, chưa bị xóa mềm)
+- **Headers:**
+  - `X-User-Id` *(Bắt buộc)*: UUID của người dùng
+  - `X-Share-Access-Token` *(Tùy chọn)*: Token mở khóa khi thư mục (hoặc tổ tiên được chia sẻ) có mật khẩu
+- **Response `200 OK` (`application/zip`):**
+  - Body: Dữ liệu nhị phân ZIP stream trực tiếp
+  - Response headers:
+    - `Content-Disposition`: `attachment; filename="..."; filename*=UTF-8''...`
+    - `X-Zip-File-Count`: Tổng số tệp được đóng gói
+    - `X-Zip-Total-Bytes`: Tổng kích thước các tệp dự kiến (bytes)
+    - `X-Zip-Skipped-Count`: Số node/subtree con bị bỏ qua do có mật khẩu riêng mà token hiện tại chưa mở khóa (với non-owner)
+
+### 4.2. Tải nhiều Tệp và/hoặc Thư mục (`POST /storage-service/files/download-zip`)
+
+Cho phép người dùng chọn nhiều tệp, nhiều thư mục, hoặc kết hợp cả hai để đóng gói thành một tệp `.zip` duy nhất. Nếu danh sách chứa cả thư mục cha và mục con bên trong, hệ thống tự động gộp về tổ tiên chung ngoài cùng để tránh trùng lặp trong tệp ZIP.
+
+- **Method & Endpoint:** `POST /storage-service/files/download-zip` (hỗ trợ cả `/files/download-zip`)
+- **Controller:** `FolderDownloadController.downloadZip`
+- **Headers:**
+  - `X-User-Id` *(Bắt buộc)*: UUID của người dùng
+  - `X-Share-Access-Token` *(Tùy chọn)*: Một token hoặc danh sách nhiều token phân cách bằng dấu phẩy `,` cho các mục được chia sẻ có mật khẩu khác nhau
+- **Đầu vào (Request Body - `DownloadZipRequest`):**
+
+```json
+{
+  "node_ids": ["12", "18", "25"],
+  "archive_name": "tai-lieu-du-an"
+}
+```
+
+| Trường | Kiểu dữ liệu | Bắt buộc | Ràng buộc / Alias |
+|---|---|:---:|---|
+| `node_ids` | List<String> | Có | Không rỗng, mỗi phần tử không blank, tối đa `100` ID (`nodeIds`) |
+| `archive_name` | String | Không | Tối đa `120` ký tự; hệ thống tự làm sạch và gắn hậu tố `.zip` (`archiveName`) |
+
+### 4.3. Giới hạn & Quy tắc xử lý an toàn (Guardrails)
+
+- **Giới hạn mặc định (`app.download.zip.*`):** Tối đa `1000` tệp và tối đa `500 MB` (`524288000` bytes) tổng dung lượng cho mỗi lượt ZIP; vượt ngưỡng trả về HTTP `413` JSON.
+- **Giới hạn đồng thời:** Tối đa `10` luồng stream toàn hệ thống và `2` luồng đồng thời trên mỗi user/scope; vượt ngưỡng trả về HTTP `429 Too Many Requests` JSON.
+- **Khử trùng & an toàn đường dẫn:** Làm sạch ký tự điều khiển và ngăn Zip Slip (`..`, `\`, `/`); khử trùng tên không phân biệt chữ hoa/thường (`report.pdf` -> `report (1).pdf`); giữ lại các thư mục rỗng bằng directory entry kết thúc bằng `/`.
+- **Đối tượng thiếu trên MinIO:** Kiểm tra mở stream MinIO trước khi ghi ZipEntry; nếu tệp vật lý bị thiếu trên object storage, phần tải vẫn tiếp tục và đính kèm tệp `_MISSING_FILES.txt` ở gốc archive.
+
+---
+
+## 5. Các Mã Lỗi Thường Gặp
 
 | HTTP Status | Trường hợp xảy ra |
 |:---:|---|
-| `400 Bad Request` | Thiếu thông tin bắt buộc trong request body, kích thước file âm, hoặc người dùng đã vượt hạn mức dung lượng (Quota exceeded) |
+| `400 Bad Request` | Thiếu thông tin bắt buộc trong request body, kích thước file âm, node ở trạng thái `PENDING`/`DELETED`, hoặc người dùng đã vượt hạn mức dung lượng (Quota exceeded) |
 | `401 Unauthorized` | Thiếu hoặc sai header `X-User-Id` |
-| `404 Not Found` | Không tìm thấy node file tương ứng hoặc node không thuộc quyền sở hữu của user |
-| `500 Internal Server Error` | Lỗi kết nối tới MinIO SDK khi khởi tạo URL có chữ ký |
+| `403 Forbidden` | Không có quyền đọc file/thư mục được yêu cầu hoặc thiếu `X-Share-Access-Token` hợp lệ đối với node bảo vệ mật khẩu |
+| `404 Not Found` | Không tìm thấy node tương ứng hoặc node không khả dụng |
+| `413 Payload Too Large` | Số lượng tệp (> 1000) hoặc tổng dung lượng (> 500 MB) vượt ngưỡng cho phép của một lượt tải ZIP |
+| `429 Too Many Requests` | Vượt số luồng tải ZIP đồng thời cho phép (tối đa 2 luồng/user hoặc 10 luồng toàn service) |
+| `500 Internal Server Error` | Lỗi kết nối tới MinIO SDK khi khởi tạo URL có chữ ký hoặc stream dữ liệu |

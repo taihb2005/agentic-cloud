@@ -7,11 +7,15 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.w3c.dom.Node;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
+import vn.edu.hust.kat.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.api.response.BatchOperationResponse;
 import vn.edu.hust.kat.common.api.response.FailureCode;
@@ -20,13 +24,16 @@ import vn.edu.hust.kat.storageservice.dto.request.MoveNodeRequest;
 import vn.edu.hust.kat.storageservice.dto.request.UpdateNodeRequest;
 import vn.edu.hust.kat.storageservice.dto.response.*;
 import vn.edu.hust.kat.storageservice.entity.FsNode;
+import vn.edu.hust.kat.storageservice.entity.FsShare;
 import vn.edu.hust.kat.storageservice.entity.FsUser;
 import vn.edu.hust.kat.storageservice.repository.FsNodeRepository;
+import vn.edu.hust.kat.storageservice.repository.FsShareRepository;
 import vn.edu.hust.kat.storageservice.utils.Constants;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +43,7 @@ import java.util.UUID;
 public class FsNodeService {
 
     private final FsNodeRepository fsNodeRepository;
+    private final FsShareRepository fsShareRepository;
 
     @Transactional(readOnly = true)
     public Optional<FsNode> findRootNodeByUserId(UUID userId) {
@@ -43,7 +51,7 @@ public class FsNodeService {
     }
 
     /**
-     * Lấy danh sách file/folder con (Duyệt thư mục).
+     * Lấy danh sách file/folder con (Duyệt thư mục hoặc tìm kiếm trên toàn workspace).
      */
     @Transactional(readOnly = true)
     public PagedResponse<NodeResponse> getChildNodes(
@@ -56,11 +64,31 @@ public class FsNodeService {
             int size,
             List<String> sorts
     ) {
+        return getChildNodes(userId, parentIdStr, nodeType, name, mimeType, null, page, size, sorts);
+    }
+
+    /**
+     * Lấy danh sách file/folder con hoặc tìm kiếm đệ quy trên workspace / nhánh thư mục.
+     * Nếu không truyền parentId (null/rỗng) nhưng có truyền ít nhất một bộ lọc (name, nodeType, mimeType),
+     * hệ thống tự động tìm kiếm trên toàn bộ workspace (recursive = true).
+     */
+    @Transactional(readOnly = true)
+    public PagedResponse<NodeResponse> getChildNodes(
+            UUID userId,
+            String parentIdStr,
+            String nodeType,
+            String name,
+            String mimeType,
+            Boolean recursive,
+            int page,
+            int size,
+            List<String> sorts
+    ) {
         if (userId == null) {
             throw new BadRequestException("User ID không hợp lệ");
         }
 
-        // 1. Lấy và kiểm tra hợp lệ thư mục cha
+        // 1. Lấy và kiểm tra hợp lệ thư mục cha (mặc định là Root nếu parentIdStr null/rỗng/"root")
         FsNode parentNode = resolveAndValidateNode(userId, parentIdStr, true);
 
         // 2. Chuẩn hóa các bộ lọc
@@ -68,18 +96,25 @@ public class FsNodeService {
         String trimmedName = (name != null && !name.isBlank()) ? name.trim() : null;
         String trimmedMimeType = (mimeType != null && !mimeType.isBlank()) ? mimeType.trim() : null;
 
+        boolean hasSearchFilter = (isFolder != null || trimmedName != null || trimmedMimeType != null);
+        boolean isParentUnspecified = (parentIdStr == null
+                || parentIdStr.isBlank()
+                || Constants.NULL.equalsIgnoreCase(parentIdStr.trim()));
+        boolean effectiveRecursive = (recursive != null) ? recursive : (isParentUnspecified && hasSearchFilter);
+
         // 3. Phân trang & Sắp xếp
         int pageNumber = Math.max(0, page);
         int pageSize = size > 0 ? size : 20;
         Pageable pageable = PageRequest.of(pageNumber, pageSize, parseSort(sorts));
 
-        // 4. Truy vấn danh sách node con bằng ltree
+        // 4. Truy vấn danh sách node con / tìm kiếm workspace bằng ltree
         Page<FsNode> nodePage = fsNodeRepository.findChildNodesWithLtree(
                 userId,
                 parentNode.getMaterializedPath(),
                 isFolder,
                 trimmedName,
                 trimmedMimeType,
+                effectiveRecursive,
                 pageable
         );
 
@@ -111,10 +146,33 @@ public class FsNodeService {
 
         FsNode node = resolveAndValidateNode(userId, nodeIdStr, true);
 
-        node.setName(request.getName());
-        node.setIsStarred(request.isStarred());
+        if (request.getName() != null && !request.getName().isBlank()) {
+            if (node.getParent() == null || Constants.STORAGE_ROOT_NAME.equalsIgnoreCase(node.getName())) {
+                throw new BadRequestException("Không thể đổi tên thư mục gốc");
+            }
+            String trimmedName = request.getName().trim();
+            if (fsNodeRepository.existsActiveNodeByParentAndName(userId, node.getParent().getId(), trimmedName, node.getId())) {
+                throw new DuplicateResourceException("Đã tồn tại tệp hoặc thư mục cùng tên '" + trimmedName + "' trong thư mục hiện tại");
+            }
+            node.setName(trimmedName);
+        }
+        if (request.getStarred() != null) {
+            node.setIsStarred(request.getStarred());
+        }
 
-        return NodeResponse.from(node);
+        return NodeResponse.from(fsNodeRepository.save(node));
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<NodeResponse> getStarredNodes(UUID userId, int page, int size, List<String> sorts) {
+        if (userId == null) {
+            throw new BadRequestException("User ID không hợp lệ");
+        }
+        int pageNumber = Math.max(0, page);
+        int pageSize = size > 0 ? size : 20;
+        Pageable pageable = PageRequest.of(pageNumber, pageSize, parseSort(sorts));
+        Page<FsNode> pageResult = fsNodeRepository.findStarredNodes(userId, pageable);
+        return PagedResponse.from(pageResult.map(NodeResponse::from));
     }
     /**
      * Di chuyển danh sách node
@@ -188,6 +246,7 @@ public class FsNodeService {
 
         Long dstNodeId = dstNode.getId();
         String dstNodePath = dstNode.getMaterializedPath();
+        Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
 
         String resultParentId =
                 dstNode.getParent() == null
@@ -248,6 +307,17 @@ public class FsNodeService {
                     );
 
                     continue;
+                }
+
+                /*
+                 * Dọn các lazy link INHERITED cũ nếu di chuyển sang phạm vi chia sẻ khác
+                 */
+                Long srcShareRootId = resolveActiveExplicitShareRootNodeId(srcNode, false);
+                if (fsShareRepository != null
+                        && srcNodePath != null
+                        && !srcNodePath.isBlank()
+                        && !Objects.equals(srcShareRootId, dstShareRootId)) {
+                    fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
                 }
 
                 /*
@@ -330,6 +400,15 @@ public class FsNodeService {
         }
 
         try {
+            Long srcShareRootId = resolveActiveExplicitShareRootNodeId(srcNode, false);
+            Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
+            if (fsShareRepository != null
+                    && srcNodePath != null
+                    && !srcNodePath.isBlank()
+                    && !Objects.equals(srcShareRootId, dstShareRootId)) {
+                fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
+            }
+
             if (Boolean.TRUE.equals(srcNode.getIsFolder())) {
                 int affected = fsNodeRepository.moveFolderAndDescendents(srcNodeId, dstNodeId, srcNodePath, dstNodePath);
                 log.info("Di chuyển thư mục từ {} đến {} thành công, có {} dòng ảnh hưởng", srcNodeId, dstNodeId, affected);
@@ -531,7 +610,7 @@ public class FsNodeService {
         }
     }
 
-    private Boolean parseNodeType(String nodeType) {
+    public Boolean parseNodeType(String nodeType) {
         if (nodeType == null || nodeType.isBlank()) {
             return null;
         }
@@ -547,7 +626,7 @@ public class FsNodeService {
                 node.getDeleteBatchId() != null;
     }
 
-    private Sort parseSort(List<String> sorts) {
+    public Sort parseSort(List<String> sorts) {
         // Mặc định: FOLDER (is_folder = true) xếp trước FILE (is_folder = false) -> dùng DESC,
         // sau đó trong mỗi nhóm xếp theo tên tăng dần (name ASC).
         Sort defaultSort = Sort.by(
@@ -660,5 +739,28 @@ public class FsNodeService {
                 .build();
 
         return fsNodeRepository.save(childNode);
+    }
+
+    private Long resolveActiveExplicitShareRootNodeId(FsNode node, boolean includeSelf) {
+        if (fsShareRepository == null || node == null) {
+            return null;
+        }
+        if (includeSelf && node.getId() != null) {
+            Optional<FsShare> selfShareOpt = fsShareRepository.findByNodeId(node.getId());
+            if (selfShareOpt.isPresent()) {
+                FsShare selfShare = selfShareOpt.get();
+                if (selfShare.isExplicitMode()
+                        && selfShare.getStatus() == FsShare.ShareStatus.ACTIVE
+                        && !selfShare.isExpiredAt(LocalDateTime.now())) {
+                    return node.getId();
+                }
+            }
+        }
+        if (node.getMaterializedPath() != null && !node.getMaterializedPath().isBlank() && node.getId() != null) {
+            return fsShareRepository.findNearestActiveExplicitAncestorShare(node.getMaterializedPath(), node.getId())
+                    .map(s -> s.getNode() != null ? s.getNode().getId() : null)
+                    .orElse(null);
+        }
+        return null;
     }
 }

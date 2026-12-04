@@ -1,8 +1,5 @@
 package vn.edu.hust.kat.userservice.controller;
 
-import vn.edu.hust.kat.common.api.response.ApiResponse;
-import vn.edu.hust.kat.userservice.dto.response.UserResponse;
-import vn.edu.hust.kat.userservice.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,7 +10,12 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.userservice.dto.response.UserResponse;
+import vn.edu.hust.kat.userservice.dto.response.UserSearchResponse;
+import vn.edu.hust.kat.userservice.service.UserService;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -31,6 +33,15 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success(userService.getCurrentUser()));
     }
 
+    @GetMapping("/search")
+    @Operation(summary = "Search users by username or email for node sharing")
+    public ResponseEntity<ApiResponse<List<UserSearchResponse>>> searchUsers(
+            @RequestParam(name = "q", defaultValue = "") String query,
+            @RequestParam(name = "limit", defaultValue = "10") int limit
+    ) {
+        return ResponseEntity.ok(ApiResponse.success("Tìm kiếm người dùng thành công", userService.searchUsers(query, limit)));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.id")
     @Operation(summary = "Get user by ID (Admin or self only)")
@@ -46,9 +57,16 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success(userService.getAllUsers(pageable)));
     }
 
+    @DeleteMapping("/me")
+    @Operation(summary = "Delete current authenticated user account")
+    public ResponseEntity<ApiResponse<Void>> deleteCurrentUser() {
+        userService.deleteCurrentUser();
+        return ResponseEntity.ok(ApiResponse.message("User deleted successfully"));
+    }
+
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Delete a user (Admin only)")
+    @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.id")
+    @Operation(summary = "Delete a user (Admin or self only)")
     public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable UUID id) {
         userService.deleteUser(id);
         return ResponseEntity.ok(ApiResponse.message("User deleted successfully"));

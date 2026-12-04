@@ -1,6 +1,6 @@
 spring:
   profiles:
-    active: ${STORAGE_SPRING_PROFILES_ACTIVE:${SPRING_PROFILES_ACTIVE:dev}}
+    active: ${STORAGE_SPRING_PROFILES_ACTIVE}
   application:
     name: storage-service
 
@@ -24,23 +24,56 @@ spring:
 server:
   port: 8082
 
+spring.grpc:
+  server:
+    enabled: ${STORAGE_GRPC_SERVER_ENABLED:true}
+    port: ${STORAGE_GRPC_PORT:9092}
+    keep-alive:
+      time: 1h
+      timeout: 20s
+    reflection:
+      enabled: true
+    address: 0.0.0.0
+
 app:
+  frontend_host: ${FRONTEND_HOST:localhost}
+  frontend_port: ${FRONTEND_PORT:5000}
   minio:
     enabled: ${STORAGE_MINIO_ENABLED:${MINIO_ENABLED:true}}
-    endpoint: ${STORAGE_MINIO_ENDPOINT:${MINIO_ENDPOINT:http://localhost:9000}}
-    access-key: ${STORAGE_MINIO_ROOT_USER:${MINIO_ROOT_USER:taihb2005}}
-    secret-key: ${STORAGE_MINIO_ROOT_PASSWORD:${MINIO_ROOT_PASSWORD:admin@123}}
-    default-bucket: ${STORAGE_MINIO_DEFAULT_BUCKET:${MINIO_DEFAULT_BUCKET:smart-cloud-storage}}
-    default-quota-bytes: ${STORAGE_DEFAULT_QUOTA_BYTES:16106127360} # 15 GB
+    endpoint: ${STORAGE_MINIO_ENDPOINT}
+    access-key: ${STORAGE_MINIO_ROOT_USER}
+    secret-key: ${STORAGE_MINIO_ROOT_PASSWORD}
+    default-bucket: ${STORAGE_MINIO_DEFAULT_BUCKET}
+    default-quota-bytes: ${STORAGE_DEFAULT_QUOTA_BYTES}
     user-prefix-pattern: "users/%s/"
-    presigned-url-expiry-seconds: ${STORAGE_MINIO_PRESIGNED_EXPIRY:900}
+    presigned-url-expiry-seconds: ${STORAGE_MINIO_PRESIGNED_EXPIRY}
+  download:
+    zip:
+      max-files: ${STORAGE_ZIP_MAX_FILES}
+      max-total-bytes: ${STORAGE_ZIP_MAX_TOTAL_BYTES}
+      buffer-size-bytes: ${STORAGE_ZIP_BUFFER_SIZE_BYTES}
+      compression-level: ${STORAGE_ZIP_COMPRESSION_LEVEL}
+      stream-timeout-ms: ${STORAGE_ZIP_STREAM_TIMEOUT_MS}
+      max-concurrent-streams: ${STORAGE_ZIP_MAX_CONCURRENT}
+      max-concurrent-per-user: ${STORAGE_ZIP_MAX_CONCURRENT_PER_USER}
+      core-pool-size: ${STORAGE_ZIP_POOL_CORE}
+      max-pool-size: ${STORAGE_ZIP_POOL_MAX}
+      queue-capacity: ${STORAGE_ZIP_POOL_QUEUE}
   kafka:
     topics:
       user-service:
         user-created: "${USER_CREATED_TOPIC:user.events.user-created}"
+        user-deleted: "${USER_DELETED_TOPIC:user.events.user-deleted}"
       storage-service:
         node-permanent-delete: "${NODE_PERMANENT_DELETE_TOPIC:storage.node.node-permanent-delete}"
         minio-events: "${STORAGE_MINIO_EVENTS_TOPIC:minio.events.object-created}"
+
+  cors:
+    allowed-origins: ${STORAGE_CORS_ALLOWED_ORIGINS}
+    allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+    allowed-headers: "*"
+    allow-credentials: true
+    max-age: 3600
 
 # Actuator
 management:
