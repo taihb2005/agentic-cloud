@@ -41,8 +41,8 @@ public class MinioProperties {
     @Value("${app.minio.multipart-threshold-bytes:104857600}")
     private long multipartThresholdBytes; // 100 MB (giới hạn Cloudflare)
 
-    @Value("${app.minio.multipart-part-size-bytes:16777216}")
-    private long multipartPartSizeBytes; // 16 MB mỗi part
+    @Value("${app.minio.multipart-part-size-bytes:52428800}")
+    private long multipartPartSizeBytes; // 50 MB mỗi part
 
     @Value("${app.minio.multipart-presigned-url-expiry-seconds:3600}")
     private int multipartPresignedUrlExpirySeconds; // 1 giờ

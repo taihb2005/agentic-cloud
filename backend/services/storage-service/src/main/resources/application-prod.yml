@@ -73,6 +73,9 @@ app:
     user-prefix-pattern: "users/%s/"
     public-endpoint: ${STORAGE_MINIO_PUBLIC_ENDPOINT}
     presigned-url-expiry-seconds: ${PRESIGNED_EXPIRY}
+    multipart-threshold-bytes: ${STORAGE_MULTIPART_THRESHOLD_BYTES}
+    multipart-part-size-bytes: ${STORAGE_MULTIPART_PART_SIZE_BYTES}
+    multipart-presigned-url-expiry-seconds: ${STORAGE_MULTIPART_PRESIGNED_URL_EXPIRY_SECOND}
   node_async_threshold: 50
   download:
     zip:

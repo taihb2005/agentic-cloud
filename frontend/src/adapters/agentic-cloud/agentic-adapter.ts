@@ -25,6 +25,7 @@ import type {
 } from './types'
 
 const MULTIPART_THRESHOLD_BYTES = 100 * 1024 * 1024
+const MULTIPART_PART_CONCURRENCY = 4
 
 type MultipartSessionState = {
 	nodeId: string
@@ -875,31 +876,66 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			for (const part of created.completedParts ?? []) {
 				completedMap.set(part.partNumber, part)
 			}
-			let uploadedBytes = Array.from(completedMap.keys()).reduce((sum, partNumber) => {
+			let completedBytes = Array.from(completedMap.keys()).reduce((sum, partNumber) => {
 				const start = (partNumber - 1) * partSize
 				const end = Math.min(start + partSize, file.size)
 				return sum + Math.max(0, end - start)
 			}, 0)
-			opts?.onProgress?.(uploadedBytes, file.size)
+			opts?.onProgress?.(completedBytes, file.size)
 
+			const pendingPartNumbers: number[] = []
 			for (let partNumber = 1; partNumber <= totalParts; partNumber += 1) {
-				if (completedMap.has(partNumber)) continue
-				const start = (partNumber - 1) * partSize
-				const end = Math.min(start + partSize, file.size)
-				const chunk = file.slice(start, end)
-				const baseLoaded = uploadedBytes
-				const resPart = await this.uploadPart({
-					uploadId: created.uploadId,
-					partNumber,
-					chunk,
-					signal: opts?.signal,
-					onProgress: (loaded) => {
-						opts?.onProgress?.(baseLoaded + loaded, file.size)
+				if (!completedMap.has(partNumber)) {
+					pendingPartNumbers.push(partNumber)
+				}
+			}
+
+			const inFlightLoaded = new Map<number, number>()
+			const sumInFlight = () => {
+				let sum = 0
+				for (const loaded of inFlightLoaded.values()) {
+					sum += loaded
+				}
+				return sum
+			}
+
+			let nextIndex = 0
+			const workerCount = Math.min(MULTIPART_PART_CONCURRENCY, pendingPartNumbers.length)
+			const runWorker = async () => {
+				while (nextIndex < pendingPartNumbers.length) {
+					if (opts?.signal?.aborted) {
+						throw new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.')
 					}
-				})
-				completedMap.set(partNumber, { partNumber, etag: resPart.etag })
-				uploadedBytes += end - start
-				opts?.onProgress?.(uploadedBytes, file.size)
+					const partNumber = pendingPartNumbers[nextIndex]
+					nextIndex += 1
+					const start = (partNumber - 1) * partSize
+					const end = Math.min(start + partSize, file.size)
+					const chunk = file.slice(start, end)
+					inFlightLoaded.set(partNumber, 0)
+					try {
+						const resPart = await this.uploadPart({
+							uploadId: created.uploadId,
+							partNumber,
+							chunk,
+							signal: opts?.signal,
+							onProgress: (loaded) => {
+								inFlightLoaded.set(partNumber, loaded)
+								opts?.onProgress?.(completedBytes + sumInFlight(), file.size)
+							}
+						})
+						inFlightLoaded.delete(partNumber)
+						completedMap.set(partNumber, { partNumber, etag: resPart.etag })
+						completedBytes += end - start
+						opts?.onProgress?.(completedBytes + sumInFlight(), file.size)
+					} catch (error) {
+						inFlightLoaded.delete(partNumber)
+						throw error
+					}
+				}
+			}
+
+			if (workerCount > 0) {
+				await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
 			}
 
 			return this.completeMultipartUpload({

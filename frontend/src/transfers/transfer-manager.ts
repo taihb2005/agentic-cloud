@@ -96,6 +96,7 @@ export type TransferManagerOptions = {
 	idFactory?: () => string
 	now?: () => Date
 	maxConcurrentUploads?: number
+	maxConcurrentParts?: number
 }
 
 type PersistedUploadTransfer = Pick<
@@ -143,6 +144,7 @@ export class TransferManager {
 	private readonly idFactory: () => string
 	private readonly now: () => Date
 	private readonly maxConcurrentUploads: number
+	private readonly maxConcurrentParts: number
 	private snapshotCache: TransferSnapshot | undefined
 
 	constructor(options: TransferManagerOptions = {}) {
@@ -151,6 +153,7 @@ export class TransferManager {
 		this.idFactory = options.idFactory ?? createId
 		this.now = options.now ?? (() => new Date())
 		this.maxConcurrentUploads = validateMaxConcurrentUploads(options.maxConcurrentUploads)
+		this.maxConcurrentParts = validateMaxConcurrentParts(options.maxConcurrentParts)
 		this.restorePersisted()
 		if (this.downloads.size > 0) {
 			this.pruneExpiredDownloads()
@@ -533,30 +536,71 @@ export class TransferManager {
 
 		const partSize = upload.partSize
 		const partCount = Math.ceil(file.size / partSize)
+		const completedSet = new Set(upload.completedParts.map((part) => part.partNumber))
+		const pendingPartNumbers: number[] = []
 		for (let partNumber = 1; partNumber <= partCount; partNumber += 1) {
-			if (upload.completedParts.some((part) => part.partNumber === partNumber)) {
-				continue
+			if (!completedSet.has(partNumber)) {
+				pendingPartNumbers.push(partNumber)
 			}
+		}
 
-			const start = (partNumber - 1) * partSize
-			const end = Math.min(start + partSize, file.size)
-			const chunk = file.slice(start, end)
-			const completedBeforePart = completedBytes(upload)
-			const result = await adapter.uploadPart({
-				uploadId: upload.uploadId,
-				partNumber,
-				chunk,
-				signal: upload.abortController?.signal,
-				onProgress: (loaded) => {
-					this.updateUploadProgress(upload, completedBeforePart + loaded, upload.totalBytes)
+		const inFlightLoaded = new Map<number, number>()
+		const sumInFlight = () => {
+			let sum = 0
+			for (const loaded of inFlightLoaded.values()) {
+				sum += loaded
+			}
+			return sum
+		}
+
+		let nextIndex = 0
+		const workerCount = Math.min(this.maxConcurrentParts, pendingPartNumbers.length)
+		const uploadId = upload.uploadId
+
+		const runWorker = async () => {
+			while (nextIndex < pendingPartNumbers.length) {
+				if (upload.abortController?.signal.aborted || ['paused', 'cancelled'].includes(upload.status)) {
+					return
 				}
-			})
-			upload.completedParts = [...upload.completedParts, { partNumber, etag: result.etag }].sort(
-				(left, right) => left.partNumber - right.partNumber
-			)
-			upload.loadedBytes = completedBytes(upload)
-			upload.updatedAt = this.timestamp()
-			this.persistAndNotify()
+				const partNumber = pendingPartNumbers[nextIndex]
+				nextIndex += 1
+
+				const start = (partNumber - 1) * partSize
+				const end = Math.min(start + partSize, file.size)
+				const chunk = file.slice(start, end)
+				inFlightLoaded.set(partNumber, 0)
+
+				try {
+					const result = await adapter.uploadPart({
+						uploadId,
+						partNumber,
+						chunk,
+						signal: upload.abortController?.signal,
+						onProgress: (loaded) => {
+							inFlightLoaded.set(partNumber, loaded)
+							this.updateUploadProgress(upload, completedBytes(upload) + sumInFlight(), upload.totalBytes)
+						}
+					})
+					inFlightLoaded.delete(partNumber)
+					upload.completedParts = [...upload.completedParts, { partNumber, etag: result.etag }].sort(
+						(left, right) => left.partNumber - right.partNumber
+					)
+					upload.loadedBytes = completedBytes(upload) + sumInFlight()
+					upload.updatedAt = this.timestamp()
+					this.persistAndNotify()
+				} catch (error) {
+					inFlightLoaded.delete(partNumber)
+					throw error
+				}
+			}
+		}
+
+		if (workerCount > 0) {
+			await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+		}
+
+		if (upload.abortController?.signal.aborted || ['paused', 'cancelled'].includes(upload.status)) {
+			throw new FileBrowserAdapterError('aborted', 'Upload paused or cancelled')
 		}
 
 		return adapter.completeMultipartUpload({
@@ -830,6 +874,16 @@ function validateMaxConcurrentUploads(value: number | undefined): number {
 	}
 	if (!Number.isInteger(value) || value < 1) {
 		throw new RangeError('maxConcurrentUploads must be a positive integer')
+	}
+	return value
+}
+
+function validateMaxConcurrentParts(value: number | undefined): number {
+	if (value === undefined) {
+		return 4
+	}
+	if (!Number.isInteger(value) || value < 1) {
+		throw new RangeError('maxConcurrentParts must be a positive integer')
 	}
 	return value
 }
