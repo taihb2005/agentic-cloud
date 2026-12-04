@@ -1,4 +1,8 @@
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
   grpc:
     client:
       channel:
@@ -11,8 +15,19 @@ server:
 jwt:
   secret: ${JWT_SECRET}
 
+app:
+  rate-limit:
+    ip:
+      replenish-rate: ${RATE_LIMIT_IP_REPLENISH_RATE}
+      burst-capacity: ${RATE_LIMIT_IP_BURST_CAPACITY}
+      requested-tokens: ${RATE_LIMIT_IP_REQUESTED_TOKENS}
+    user:
+      replenish-rate: ${RATE_LIMIT_USER_REPLENISH_RATE}
+      burst-capacity: ${RATE_LIMIT_USER_BURST_CAPACITY}
+      requested-tokens: ${RATE_LIMIT_USER_REQUESTED_TOKENS}
+
 logging:
   level:
     root: INFO
-    vn.edu.hust.kat.apigateway: DEBUG
-    org.springframework.cloud.gateway: DEBUG
+    vn.edu.hust.kat.apigateway: INFO
+    org.springframework.cloud.gateway: INFO

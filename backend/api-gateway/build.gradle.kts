@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.spring.boot.starter.webflux)
     implementation(libs.spring.boot.starter.security)
     implementation(libs.spring.cloud.starter.gateway.server.webflux)
+    implementation(libs.spring.boot.starter.data.redis)
 
     // ============================================================
     // JWT

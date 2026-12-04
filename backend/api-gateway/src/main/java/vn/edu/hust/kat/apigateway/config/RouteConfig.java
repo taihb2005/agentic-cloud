@@ -1,7 +1,10 @@
 package vn.edu.hust.kat.apigateway.config;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
+import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
 import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.cloud.gateway.route.builder.GatewayFilterSpec;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,10 +14,29 @@ import vn.edu.hust.kat.apigateway.grpc.ApiGatewayClient;
 import vn.edu.hust.kat.apigateway.util.JwtUtil;
 
 @Configuration
-@RequiredArgsConstructor
 public class RouteConfig {
     private final JwtUtil jwtUtil;
     private final ApiGatewayClient apiGatewayClient;
+    private final KeyResolver ipKeyResolver;
+    private final KeyResolver userKeyResolver;
+    private final RedisRateLimiter ipRedisRateLimiter;
+    private final RedisRateLimiter userRedisRateLimiter;
+
+    public RouteConfig(
+            JwtUtil jwtUtil,
+            ApiGatewayClient apiGatewayClient,
+            @Qualifier("ipKeyResolver") KeyResolver ipKeyResolver,
+            @Qualifier("userKeyResolver") KeyResolver userKeyResolver,
+            @Qualifier("ipRedisRateLimiter") RedisRateLimiter ipRedisRateLimiter,
+            @Qualifier("userRedisRateLimiter") RedisRateLimiter userRedisRateLimiter
+    ) {
+        this.jwtUtil = jwtUtil;
+        this.apiGatewayClient = apiGatewayClient;
+        this.ipKeyResolver = ipKeyResolver;
+        this.userKeyResolver = userKeyResolver;
+        this.ipRedisRateLimiter = ipRedisRateLimiter;
+        this.userRedisRateLimiter = userRedisRateLimiter;
+    }
 
     private static final String[] USER_PUBLIC_ENDPOINTS = {
             "/api/v1/user-service/auth/**",
@@ -60,7 +82,7 @@ public class RouteConfig {
                 // =========================
                 .route("user-public", r -> r
                         .path(USER_PUBLIC_ENDPOINTS)
-                        .filters(f -> f
+                        .filters(f -> applyIpRateLimit(f)
                                 .stripPrefix(2))
                         .uri("http://user-service:8081"))
 
@@ -69,8 +91,7 @@ public class RouteConfig {
                 // =========================
                 .route("user-authenticated", r -> r
                         .path(USER_AUTHENTICATED_ENDPOINTS)
-                        .filters(f -> f
-                                .filter(authFilter())
+                        .filters(f -> applyProtectedLimits(f)
                                 .stripPrefix(2))
                         .uri("http://user-service:8081"))
 
@@ -79,7 +100,7 @@ public class RouteConfig {
                 // =========================
                 .route("storage-public", r -> r
                         .path(STORAGE_PUBLIC_ENDPOINTS)
-                        .filters(f -> f
+                        .filters(f -> applyIpRateLimit(f)
                                 .stripPrefix(2))
                         .uri("http://storage-service:8082"))
 
@@ -88,7 +109,7 @@ public class RouteConfig {
                 // =========================
                 .route("storage-share-links", r -> r
                         .path(STORAGE_SHARE_LINK_ENDPOINTS)
-                        .filters(f -> f
+                        .filters(f -> applyIpRateLimit(f)
                                 .filter(optionalAuthFilter())
                                 .stripPrefix(2))
                         .uri("http://storage-service:8082"))
@@ -98,16 +119,16 @@ public class RouteConfig {
                 // =========================
                 .route("storage-authenticated", r -> r
                         .path(STORAGE_AUTHENTICATED_ENDPOINTS)
-                        .filters(f -> f
-                                .filter(authFilter())
+                        .filters(f -> applyProtectedLimits(f)
                                 .stripPrefix(2))
                         .uri("http://storage-service:8082"))
+
                 // =========================
                 // Agent Service - Public
                 // =========================
                 .route("agent-public", r -> r
                         .path(AGENT_PUBLIC_ENDPOINTS)
-                        .filters(f -> f
+                        .filters(f -> applyIpRateLimit(f)
                                 .stripPrefix(2))
                         .uri("http://agent-service:8083"))
 
@@ -116,12 +137,27 @@ public class RouteConfig {
                 // =========================
                 .route("agent-authenticated", r -> r
                         .path(AGENT_AUTHENTICATED_ENDPOINTS)
-                        .filters(f -> f
-                                .filter(authFilter())
+                        .filters(f -> applyProtectedLimits(f)
                                 .stripPrefix(2))
                         .uri("http://agent-service:8083"))
 
                 .build();
+    }
+
+    private GatewayFilterSpec applyIpRateLimit(GatewayFilterSpec f) {
+        return f.requestRateLimiter(c -> c
+                .setRateLimiter(ipRedisRateLimiter)
+                .setKeyResolver(ipKeyResolver)
+                .setDenyEmptyKey(false));
+    }
+
+    private GatewayFilterSpec applyProtectedLimits(GatewayFilterSpec f) {
+        return applyIpRateLimit(f)
+                .filter(authFilter())
+                .requestRateLimiter(c -> c
+                        .setRateLimiter(userRedisRateLimiter)
+                        .setKeyResolver(userKeyResolver)
+                        .setDenyEmptyKey(false));
     }
 
     @Bean
