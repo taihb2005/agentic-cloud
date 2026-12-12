@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.request.AbortMultipartUploadRequest;
 import vn.edu.hust.kat.storageservice.dto.request.CompleteMultipartUploadRequest;
 import vn.edu.hust.kat.storageservice.dto.request.RefreshPartUrlsRequest;
@@ -43,7 +44,7 @@ public class FileUploadController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         if (userId == null) {
-            throw new BadRequestException("User ID không hợp lệ");
+            throw new BadRequestException("storage.error.invalid_user_id");
         }
 
         log.info("Nhận yêu cầu cấp presigned upload URLs cho userId={}, số file={}",
@@ -52,7 +53,7 @@ public class FileUploadController {
         UploadUrlsResponse response = fileUploadService.getUploadUrls(userId, request);
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Thành công", response));
+                .body(ApiResponse.success(I18nMessages.msg("storage.common.success"), response));
     }
 
     @PostMapping("/multipart/part-urls")
@@ -63,11 +64,11 @@ public class FileUploadController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         if (userId == null) {
-            throw new BadRequestException("User ID không hợp lệ");
+            throw new BadRequestException("storage.error.invalid_user_id");
         }
 
         RefreshPartUrlsResponse response = fileUploadService.refreshPartUrls(userId, request);
-        return ResponseEntity.ok(ApiResponse.success("Thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.success"), response));
     }
 
     @PostMapping("/multipart/complete")
@@ -78,11 +79,11 @@ public class FileUploadController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         if (userId == null) {
-            throw new BadRequestException("User ID không hợp lệ");
+            throw new BadRequestException("storage.error.invalid_user_id");
         }
 
         NodeResponse response = fileUploadService.completeMultipartUpload(userId, request);
-        return ResponseEntity.ok(ApiResponse.success("Hoàn tất tải lên", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.upload.complete_success"), response));
     }
 
     @PostMapping("/multipart/abort")
@@ -93,10 +94,10 @@ public class FileUploadController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         if (userId == null) {
-            throw new BadRequestException("User ID không hợp lệ");
+            throw new BadRequestException("storage.error.invalid_user_id");
         }
 
         fileUploadService.abortMultipartUpload(userId, request);
-        return ResponseEntity.ok(ApiResponse.success("Đã hủy phiên tải lên", null));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.upload.abort_success"), null));
     }
 }

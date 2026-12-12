@@ -14,6 +14,7 @@ import vn.edu.hust.kat.agentservice.dto.conversation.UpdateConversationRequest;
 import vn.edu.hust.kat.agentservice.security.UserPrincipal;
 import vn.edu.hust.kat.agentservice.service.ChatConversationService;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.util.UUID;
 
@@ -33,7 +34,7 @@ public class ChatConversationController {
         UUID userId = userPrincipal != null ? userPrincipal.getUserId() : null;
         String title = request != null ? request.getTitle() : null;
         ConversationSummaryDto created = conversationService.createConversation(userId, title);
-        return ResponseEntity.ok(ApiResponse.success("Tạo hội thoại thành công", created));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("agent.conv.created"), created));
     }
 
     @GetMapping
@@ -65,7 +66,7 @@ public class ChatConversationController {
     ) {
         UUID userId = userPrincipal != null ? userPrincipal.getUserId() : null;
         ConversationSummaryDto updated = conversationService.updateConversation(userId, conversationId, request);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật hội thoại thành công", updated));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("agent.conv.updated"), updated));
     }
 
     @DeleteMapping("/{conversationId}")
@@ -75,6 +76,6 @@ public class ChatConversationController {
     ) {
         UUID userId = userPrincipal != null ? userPrincipal.getUserId() : null;
         conversationService.softDeleteConversation(userId, conversationId);
-        return ResponseEntity.ok(ApiResponse.success("Đã xóa hội thoại", null));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("agent.conv.deleted"), null));
     }
 }

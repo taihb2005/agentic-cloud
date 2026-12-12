@@ -1,3 +1,7 @@
+x-minio-env: &minio-env
+  STORAGE_MINIO_ROOT_USER: ${STORAGE_MINIO_ROOT_USER}
+  STORAGE_MINIO_ROOT_PASSWORD: ${STORAGE_MINIO_ROOT_PASSWORD}
+
 services:
   storage-service:
     build:
@@ -9,6 +13,7 @@ services:
       - "8082:8082"
       - "9093:9092"
     environment:
+      <<: *minio-env
       STORAGE_SPRING_PROFILES_ACTIVE: ${STORAGE_SPRING_PROFILES_ACTIVE}
       STORAGE_DB_HOST: ${STORAGE_DB_HOST}
       STORAGE_DB_PORT: ${STORAGE_DB_PORT}
@@ -21,8 +26,6 @@ services:
       STORAGE_MINIO_ENDPOINT: ${STORAGE_MINIO_ENDPOINT}
       STORAGE_MINIO_PUBLIC_ENDPOINT: ${STORAGE_MINIO_PUBLIC_ENDPOINT}
       STORAGE_MINIO_DEFAULT_BUCKET: ${STORAGE_MINIO_DEFAULT_BUCKET}
-      STORAGE_MINIO_ROOT_USER: ${STORAGE_MINIO_ROOT_USER}
-      STORAGE_MINIO_ROOT_PASSWORD: ${STORAGE_MINIO_ROOT_PASSWORD}
       STORAGE_DEFAULT_QUOTA_BYTES: ${STORAGE_DEFAULT_QUOTA_BYTES}
       STORAGE_MULTIPART_THRESHOLD_BYTES: ${STORAGE_MULTIPART_THRESHOLD_BYTES}
       STORAGE_MULTIPART_PART_SIZE_BYTES: ${STORAGE_MULTIPART_PART_SIZE_BYTES}
@@ -92,6 +95,24 @@ services:
     command: server /data --console-address ":9001"
     networks:
       - microservice-net
+
+  minio-init:
+    image: taihb2005/minio-mc:1.0.0
+    depends_on:
+      - minio
+      - kafka
+    environment:
+      <<: *minio-env
+      MINIO_ENDPOINT: minio:9000
+      MINIO_BUCKET: ${STORAGE_MINIO_DEFAULT_BUCKET}
+      KAFKA_BROKERS: ${STORAGE_KAFKA_BOOTSTRAP_SERVER}
+      KAFKA_TOPIC: ${STORAGE_NOTIFY_KAFKA_TOPIC}
+      KAFKA_EVENTS: put,delete,get
+    volumes:
+      - ./scripts/init-minio-with-kafka.sh:/init-minio-with-kafka.sh:ro
+    networks:
+      - microservice-net
+    entrypoint: ["/bin/sh", "/init-minio-with-kafka.sh"]
 
 volumes:
   storage_service_postgres_data:

@@ -11,6 +11,7 @@ import vn.edu.hust.kat.agentservice.dto.ConfirmActionResponse;
 import vn.edu.hust.kat.agentservice.entity.AgentAuditLog;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -97,21 +98,21 @@ public class ActionConfirmationService {
             throw new IllegalStateException("No authenticated user found");
         }
         if (proposalId == null || proposalId.isBlank()) {
-            throw new BadRequestException("Mã đề xuất (proposal_id) không được để trống");
+            throw new BadRequestException("agent.confirm.proposal_required");
         }
 
         String trimmedId = proposalId.trim();
         ProposalRecord proposal = loadProposal(trimmedId);
         if (proposal == null || proposal.isExpired()) {
-            throw new ResourceNotFoundException("Không tìm thấy đề xuất xác nhận hoặc đề xuất đã hết hạn: " + trimmedId);
+            throw new ResourceNotFoundException("agent.confirm.proposal_not_found", trimmedId);
         }
 
         if (!userId.equals(proposal.getUserId())) {
-            throw new AccessDeniedException("Bạn không có quyền xác nhận đề xuất của người dùng khác");
+            throw new AccessDeniedException(I18nMessages.msg("agent.confirm.proposal_forbidden"));
         }
 
         if (proposal.getStatus() != ProposalRecord.Status.PENDING_CONFIRMATION) {
-            throw new BadRequestException("Đề xuất xác nhận này đã được xử lý trước đó (status=" + proposal.getStatus() + ")");
+            throw new BadRequestException("agent.confirm.proposal_already_processed", proposal.getStatus());
         }
 
         removePendingProposalDto(userId, trimmedId);
@@ -139,7 +140,7 @@ public class ActionConfirmationService {
                     .approved(false)
                     .status(ProposalRecord.Status.REJECTED.name())
                     .confirmationToken(null)
-                    .message("Thao tác đã bị hủy bỏ theo yêu cầu của bạn.")
+                    .message(I18nMessages.msg("agent.confirm.rejected"))
                     .build();
         }
 
@@ -184,7 +185,7 @@ public class ActionConfirmationService {
                 .approved(true)
                 .status(ProposalRecord.Status.APPROVED.name())
                 .confirmationToken(confirmationToken)
-                .message("Đã xác nhận đồng ý. Hãy sử dụng confirmation_token này để Agent thực thi thao tác nhạy cảm.")
+                .message(I18nMessages.msg("agent.confirm.approved"))
                 .build();
     }
 

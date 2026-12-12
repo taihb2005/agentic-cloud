@@ -14,6 +14,7 @@ import vn.edu.hust.kat.agentservice.guardrail.undo.Undoable;
 import vn.edu.hust.kat.agentservice.repository.AgentAuditLogRepository;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.time.Instant;
 import java.util.*;
@@ -50,7 +51,7 @@ public class UndoService {
     @Transactional(noRollbackFor = RuntimeException.class)
     public UndoActionResponse undoAuditLog(UUID userId, UUID auditLogId) {
         AgentAuditLog originalLog = auditLogRepository.findByIdAndUserId(auditLogId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy audit log: " + auditLogId));
+                .orElseThrow(() -> new ResourceNotFoundException("agent.undo.audit_not_found", auditLogId));
 
         validateUndoable(originalLog);
         return executeSingleUndo(userId, originalLog);
@@ -100,14 +101,11 @@ public class UndoService {
 
         String summaryMessage;
         if (failedCount > 0) {
-            summaryMessage = String.format(
-                    "Hoàn tác thất bại, đã hoàn tác %d/%d hành động, lỗi %d.",
-                    undoneCount, undoableLogs.size(), failedCount
-            );
+            summaryMessage = I18nMessages.msg("agent.undo.turn_partial", undoneCount, undoableLogs.size(), failedCount);
         } else if (undoableLogs.isEmpty()) {
-            summaryMessage = "Không có hành động nào cần hoàn tác.";
+            summaryMessage = I18nMessages.msg("agent.undo.none");
         } else {
-            summaryMessage = "Thao tác thành công";
+            summaryMessage = I18nMessages.msg("agent.undo.success");
         }
 
         return TurnUndoResponse.builder()
@@ -125,23 +123,23 @@ public class UndoService {
 
     private void validateUndoable(AgentAuditLog originalLog) {
         if (originalLog.getStatus() != AgentAuditLog.Status.SUCCESS) {
-            throw new BadRequestException("Chỉ có thể hoàn tác hành động đã thực thi thành công (status=" + originalLog.getStatus() + ")");
+            throw new BadRequestException("agent.undo.only_success", originalLog.getStatus());
         }
         if (originalLog.getUndoStatus() == AgentAuditLog.UndoStatus.UNDONE) {
-            throw new BadRequestException("Hành động này đã được hoàn tác trước đó");
+            throw new BadRequestException("agent.undo.already_undone");
         }
         if (originalLog.getUndoStatus() != AgentAuditLog.UndoStatus.UNDOABLE) {
-            throw new BadRequestException("Hành động này không hỗ trợ hoàn tác (undoStatus=" + originalLog.getUndoStatus() + ")");
+            throw new BadRequestException("agent.undo.not_undoable", originalLog.getUndoStatus());
         }
         if (originalLog.getUndoPayload() == null || originalLog.getUndoPayload().isBlank()) {
-            throw new BadRequestException("Hành động này không có dữ liệu snapshot để hoàn tác");
+            throw new BadRequestException("agent.undo.missing_snapshot");
         }
     }
 
     private UndoActionResponse executeSingleUndo(UUID userId, AgentAuditLog originalLog) {
         UndoSnapshotPayload payload = deserializePayload(originalLog.getUndoPayload());
         if (!payload.isSupportUndo() || payload.getInverseActionType() == InverseActionType.NONE) {
-            throw new BadRequestException("Snapshot đánh dấu hành động không hỗ trợ hoàn tác");
+            throw new BadRequestException("agent.undo.snapshot_not_supported");
         }
 
         String actionType = (payload.getActionType() != null && !payload.getActionType().isBlank())
@@ -149,7 +147,7 @@ public class UndoService {
                 : originalLog.getActionType();
         Undoable undoable = undoablesByActionType.get(actionType);
         if (undoable == null) {
-            throw new BadRequestException("Không tìm thấy Undoable hỗ trợ actionType=" + actionType);
+            throw new BadRequestException("agent.undo.handler_not_found", actionType);
         }
 
         try {
@@ -226,7 +224,7 @@ public class UndoService {
                     .auditLogId(originalLog.getId())
                     .actionType(originalLog.getActionType())
                     .undoStatus(AgentAuditLog.UndoStatus.UNDO_FAILED.name())
-                    .message("Hoàn tác thất bại: " + e.getMessage())
+                    .message(I18nMessages.msg("agent.undo.failed", e.getMessage()))
                     .build();
         }
     }
@@ -235,7 +233,7 @@ public class UndoService {
         try {
             return jsonMapper.readValue(rawJson, UndoSnapshotPayload.class);
         } catch (Exception e) {
-            throw new BadRequestException("Không thể đọc dữ liệu undo snapshot: " + e.getMessage());
+            throw new BadRequestException("agent.undo.snapshot_parse_error", e.getMessage());
         }
     }
 }

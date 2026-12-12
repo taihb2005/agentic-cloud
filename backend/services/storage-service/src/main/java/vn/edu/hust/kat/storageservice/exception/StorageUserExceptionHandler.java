@@ -7,6 +7,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 @RestControllerAdvice(assignableTypes = StorageUserExceptionHandler.class)
 @Slf4j
@@ -16,6 +17,6 @@ public class StorageUserExceptionHandler {
             MissingRequestHeaderException ex
     ) {
         return ResponseEntity.ok()
-                .body(ApiResponse.error("Thiếu header được yêu cầu", HttpStatus.BAD_REQUEST));
+                .body(ApiResponse.error(I18nMessages.msg("storage.error.missing_header"), HttpStatus.BAD_REQUEST));
     }
 }

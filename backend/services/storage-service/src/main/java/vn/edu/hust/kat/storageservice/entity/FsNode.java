@@ -20,12 +20,6 @@ import java.util.UUID;
         name = "fs_nodes",
         indexes = {
                 @Index(name = "idx_node_browse", columnList = "user_id, parent_id, is_folder, name")
-        },
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uq_fs_nodes_parent_id_name",
-                        columnNames = {"parent_id", "name"}
-                )
         })
 public class FsNode {
 

@@ -227,4 +227,76 @@ class FsNodeFolderServiceTest {
         );
         assertTrue(ex.getMessage().contains("10"));
     }
+
+    @Test
+    void createFolder_AutoRenamesWhenDuplicateExists() {
+        when(fsUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(fsNodeService.resolveAndValidateNode(userId, "root", true)).thenReturn(rootNode);
+        when(fsNodeRepository.lockNodeById(1L)).thenReturn(Optional.of(1L));
+        when(fsNodeRepository.findActiveSiblingNamesByPrefix(eq(userId), eq(1L), eq("Docs%"), isNull()))
+                .thenReturn(java.util.List.of("Docs", "Docs (1)"));
+
+        when(fsNodeRepository.save(any(FsNode.class))).thenAnswer(inv -> {
+            FsNode node = inv.getArgument(0);
+            if (node.getId() == null) {
+                node.setId(99L);
+            }
+            return node;
+        });
+
+        when(minioStorageService.createDirectory(eq("smart-cloud-bucket"), anyString()))
+                .thenReturn(MinioObjectResponse.builder()
+                        .bucketName("smart-cloud-bucket")
+                        .objectKey("users/" + userId + "/docs-2/")
+                        .etag("\"etag-dir\"")
+                        .build());
+
+        var result = fsNodeFolderService.createFolder(userId, "root", "Docs");
+
+        assertNotNull(result);
+        assertEquals(99L, result.getId());
+        assertEquals("Docs (2)", result.getName());
+    }
+
+    @Test
+    void createFolderRecursive_AutoRenamesLeafWhenDuplicateExists() {
+        when(fsUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(fsNodeService.resolveAndValidateNode(userId, "root", true)).thenReturn(rootNode);
+
+        FsNode existingLeaf = FsNode.builder()
+                .id(88L)
+                .user(user)
+                .parent(rootNode)
+                .name("Docs")
+                .isFolder(true)
+                .materializedPath("root.88")
+                .nodeStatus(FsNode.Status.ACTIVE)
+                .build();
+
+        when(fsNodeRepository.findActiveNodeByParentIdAndName(userId, 1L, "Docs"))
+                .thenReturn(Optional.of(existingLeaf));
+        when(fsNodeRepository.lockNodeById(1L)).thenReturn(Optional.of(1L));
+        when(fsNodeRepository.findActiveSiblingNamesByPrefix(eq(userId), eq(1L), eq("Docs%"), isNull()))
+                .thenReturn(java.util.List.of("Docs"));
+
+        when(fsNodeRepository.save(any(FsNode.class))).thenAnswer(inv -> {
+            FsNode node = inv.getArgument(0);
+            if (node.getId() == null) {
+                node.setId(89L);
+            }
+            return node;
+        });
+
+        when(minioStorageService.createDirectory(eq("smart-cloud-bucket"), anyString()))
+                .thenReturn(MinioObjectResponse.builder()
+                        .bucketName("smart-cloud-bucket")
+                        .objectKey("users/" + userId + "/docs-1/")
+                        .etag("\"etag-dir\"")
+                        .build());
+
+        RecursiveFolderCreationResponse result = fsNodeFolderService.createFolderRecursive(userId, "root", "Docs");
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals("Docs (1)", result.getLeafNode().getName());
+    }
 }

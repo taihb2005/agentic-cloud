@@ -24,6 +24,7 @@ import vn.edu.hust.kat.agentservice.repository.ChatConversationRepository;
 import vn.edu.hust.kat.agentservice.repository.ChatMessageRepository;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.time.Instant;
 import java.util.*;
@@ -102,7 +103,7 @@ public class ChatConversationService {
             } else if ("ARCHIVED".equals(upper)) {
                 conversation.setStatus(ChatConversation.Status.ARCHIVED);
             } else {
-                throw new BadRequestException("Trạng thái hội thoại không hợp lệ (chỉ chấp nhận ACTIVE hoặc ARCHIVED)");
+                throw new BadRequestException("agent.conv.invalid_status", request.getStatus());
             }
         }
         return ConversationSummaryDto.from(conversationRepository.save(conversation));
@@ -259,7 +260,7 @@ public class ChatConversationService {
         String safeUserMessage = rawUserMessage != null ? rawUserMessage : "";
         String safeCancelReply = (cancelReply != null && !cancelReply.isBlank())
                 ? cancelReply
-                : "Đã hủy thực thi theo yêu cầu của bạn.";
+                : I18nMessages.msg("agent.chat.cancel.none");
 
         ChatMessage parent = conversation.getActiveLeafMessage();
         int seq = conversation.getLastSequenceNumber() != null ? conversation.getLastSequenceNumber() : 0;
@@ -301,6 +302,74 @@ public class ChatConversationService {
         redisChatMemoryStore.evictAndReplace(memoryId, cleanStm);
         log.info("Recorded cancelled turn {} for conversation {} and rebuilt clean Redis STM ({} messages)",
                 turnId, conversationId, cleanStm.size());
+    }
+
+    /**
+     * Persists a turn handled directly by the Intent Router (DIRECT_REPLY or REJECT) into PostgreSQL
+     * without consulting or duplicating stale turns from Redis STM. Optionally updates Redis STM.
+     */
+    @Transactional
+    public void recordDirectReplyTurn(
+            ChatTurnContext turnContext,
+            String rawUserMessage,
+            String directReply,
+            boolean syncToRedisStm
+    ) {
+        if (turnContext == null || turnContext.getConversationId() == null) {
+            return;
+        }
+        UUID userId = turnContext.getUserId();
+        UUID conversationId = turnContext.getConversationId();
+        UUID turnId = turnContext.getTurnId();
+
+        ChatConversation conversation = requireOwnedConversation(userId, conversationId);
+        String safeUserMessage = rawUserMessage != null ? rawUserMessage : "";
+        String safeReply = (directReply != null && !directReply.isBlank()) ? directReply : "";
+
+        ChatMessage parent = conversation.getActiveLeafMessage();
+        int seq = conversation.getLastSequenceNumber() != null ? conversation.getLastSequenceNumber() : 0;
+
+        seq++;
+        ChatMessage userMsgEntity = buildMessageEntity(
+                conversation,
+                userId,
+                turnId,
+                turnContext.getTurnNumber(),
+                seq,
+                parent,
+                UserMessage.from(safeUserMessage),
+                safeUserMessage
+        );
+        userMsgEntity = messageRepository.save(userMsgEntity);
+
+        seq++;
+        ChatMessage aiMsgEntity = buildMessageEntity(
+                conversation,
+                userId,
+                turnId,
+                turnContext.getTurnNumber(),
+                seq,
+                userMsgEntity,
+                AiMessage.from(safeReply),
+                safeUserMessage
+        );
+        aiMsgEntity = messageRepository.save(aiMsgEntity);
+
+        conversation.setActiveLeafMessage(aiMsgEntity);
+        conversation.setCurrentTurnNumber(turnContext.getTurnNumber());
+        conversation.setLastSequenceNumber(seq);
+        conversation.setLastMessageAt(Instant.now());
+        conversationRepository.save(conversation);
+
+        if (syncToRedisStm) {
+            String memoryId = buildMemoryId(userId, conversationId);
+            List<ChatMessage> activeBranch = hydrationLoader.loadActiveBranchEntities(conversationId, aiMsgEntity.getId());
+            List<dev.langchain4j.data.message.ChatMessage> cleanStm = hydrationLoader.toLangChainMessages(activeBranch);
+            redisChatMemoryStore.evictAndReplace(memoryId, cleanStm);
+        }
+
+        log.info("Recorded direct-reply turn {} for conversation {} (syncToRedisStm={})",
+                turnId, conversationId, syncToRedisStm);
     }
 
     /**
@@ -353,7 +422,7 @@ public class ChatConversationService {
     public ChatConversation requireOwnedConversation(UUID userId, UUID conversationId) {
         return conversationRepository
                 .findByIdAndUserIdAndStatusNot(conversationId, userId, ChatConversation.Status.DELETED)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hội thoại: " + conversationId));
+                .orElseThrow(() -> new ResourceNotFoundException("agent.conv.not_found", conversationId));
     }
 
     public static String buildMemoryId(UUID userId, UUID conversationId) {
@@ -442,7 +511,7 @@ public class ChatConversationService {
         try {
             return UUID.fromString(raw.trim());
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException(fieldName + " không đúng định dạng UUID: " + raw);
+            throw new BadRequestException("error.invalid_uuid", fieldName, raw);
         }
     }
 }

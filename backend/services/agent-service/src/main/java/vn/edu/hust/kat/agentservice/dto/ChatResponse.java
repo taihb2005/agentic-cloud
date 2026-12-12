@@ -39,4 +39,10 @@ public class ChatResponse {
 
     @JsonProperty("rollback_failed_count")
     private Integer rollbackFailedCount;
+
+    @JsonProperty("intent_category")
+    private String intentCategory;
+
+    @JsonProperty("routed_to_agent")
+    private Boolean routedToAgent;
 }

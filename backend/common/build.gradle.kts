@@ -8,6 +8,8 @@ version = "1.0.0"
 
 dependencies {
     implementation(libs.spring.web)
+    compileOnly(libs.spring.boot.starter.web)
+    compileOnly(libs.spring.boot.starter.validation)
 
     // ============================================================
     // Lombok
@@ -16,4 +18,11 @@ dependencies {
     annotationProcessor(libs.lombok)
 
     implementation(libs.jackson.annotations)
+
+    // ============================================================
+    // Testing
+    // ============================================================
+    testImplementation(libs.spring.boot.starter.test)
+    testImplementation(libs.spring.boot.starter.web)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

@@ -4,6 +4,7 @@ import vn.edu.hust.kat.userservice.dto.request.LoginRequest;
 import vn.edu.hust.kat.userservice.dto.request.RefreshTokenRequest;
 import vn.edu.hust.kat.userservice.dto.request.RegisterRequest;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.userservice.dto.response.AuthResponse;
 import vn.edu.hust.kat.userservice.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,20 +35,20 @@ public class AuthController {
     @Operation(summary = "Login and receive JWT tokens")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
-        return ResponseEntity.ok(ApiResponse.success("Login successful", response, HttpStatus.OK));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("user.auth.login_success"), response, HttpStatus.OK));
     }
 
     @PostMapping("/refresh")
     @Operation(summary = "Refresh access token using refresh token")
     public ResponseEntity<ApiResponse<AuthResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         AuthResponse response = authService.refresh(request);
-        return ResponseEntity.ok(ApiResponse.success("Token refreshed", response, HttpStatus.OK));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("user.auth.refresh_success"), response, HttpStatus.OK));
     }
 
     @PostMapping("/logout")
     @Operation(summary = "Logout and revoke refresh token")
     public ResponseEntity<ApiResponse<Void>> logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request.getRefreshToken());
-        return ResponseEntity.ok(ApiResponse.message("Logged out successfully"));
+        return ResponseEntity.ok(ApiResponse.message(I18nMessages.msg("user.auth.logout_success")));
     }
 }

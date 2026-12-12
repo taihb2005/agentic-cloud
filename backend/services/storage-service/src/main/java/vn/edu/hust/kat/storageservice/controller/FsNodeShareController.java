@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.request.ConfigureShareRequest;
 import vn.edu.hust.kat.storageservice.dto.request.UpdateUserGroupShareRequest;
 import vn.edu.hust.kat.storageservice.dto.response.NodeShareDetailResponse;
@@ -37,7 +38,7 @@ public class FsNodeShareController {
     ) {
         UUID callerUserId = (user != null) ? user.getId() : null;
         NodeShareDetailResponse response = fsNodeShareService.configureShare(callerUserId, id, request);
-        return ResponseEntity.ok(ApiResponse.success("Thiết lập chia sẻ thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.share.configure_success"), response));
     }
 
     @GetMapping({"/{id}/share", "/share/{id}"})
@@ -62,7 +63,7 @@ public class FsNodeShareController {
     ) {
         UUID callerUserId = (user != null) ? user.getId() : null;
         NodeShareDetailResponse response = fsNodeShareService.updateUserGroupShare(callerUserId, id, request);
-        return ResponseEntity.ok(ApiResponse.success("Cập nhật danh sách chia sẻ thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.share.update_users_success"), response));
     }
 
     @DeleteMapping({"/{id}/share/users/{userId}", "/share/{id}/users/{userId}"})
@@ -76,7 +77,7 @@ public class FsNodeShareController {
     ) {
         UUID callerUserId = (user != null) ? user.getId() : null;
         fsNodeShareService.revokeUserShare(callerUserId, id, userId);
-        return ResponseEntity.ok(ApiResponse.success("Đã thu hồi quyền truy cập của người dùng thành công", null));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.share.revoke_user_success"), null));
     }
 
     @DeleteMapping({"/{id}/share", "/share/{id}"})
@@ -88,6 +89,6 @@ public class FsNodeShareController {
     ) {
         UUID callerUserId = (user != null) ? user.getId() : null;
         fsNodeShareService.revokeAllShare(callerUserId, id);
-        return ResponseEntity.ok(ApiResponse.success("Đã hủy bỏ toàn bộ chia sẻ. Node hiện ở chế độ riêng tư (PRIVATE)", null));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.share.revoke_all_success"), null));
     }
 }

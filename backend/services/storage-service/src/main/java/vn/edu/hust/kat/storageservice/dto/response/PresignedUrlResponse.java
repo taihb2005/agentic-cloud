@@ -22,6 +22,15 @@ public class PresignedUrlResponse {
     @JsonProperty("node_id")
     private String nodeId;
 
+    @JsonProperty("name")
+    private String name;
+
+    @JsonProperty("original_name")
+    private String originalName;
+
+    @JsonProperty("renamed")
+    private Boolean renamed;
+
     @JsonProperty("url")
     private String url;
 

@@ -10,6 +10,7 @@ import vn.edu.hust.kat.agentservice.context.ChatTurnContext;
 import vn.edu.hust.kat.agentservice.dto.CancelChatResponse;
 import vn.edu.hust.kat.agentservice.exception.AgentExecutionCancelledException;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -77,12 +78,12 @@ public class AgentExecutionRegistry {
     // Hủy thực thi hủy việc thực thi của AI agent
     public CancelChatResponse cancel(UUID userId, String requestId, UUID conversationId) {
         if (userId == null) {
-            throw new BadRequestException("User Id không hợp lệ");
+            throw new BadRequestException("agent.exec.invalid_user_id");
         }
         String trimmedRequestId = requestId != null ? requestId.trim() : null;
         boolean hasRequestId = trimmedRequestId != null && !trimmedRequestId.isBlank();
         if (!hasRequestId && conversationId == null) {
-            throw new BadRequestException("Cần hoặc request_id hoặc conversation_id để hủy thực thi");
+            throw new BadRequestException("agent.exec.cancel.missing_identifier");
         }
 
         pruneExpiredPreCancels();
@@ -94,8 +95,8 @@ public class AgentExecutionRegistry {
                 boolean newlyCancelled = triggerCancellation(execution);
                 String status = newlyCancelled ? "CANCELLING" : "ALREADY_CANCELLED";
                 String message = newlyCancelled
-                        ? "Đã gửi yêu cầu hủy thực thi AI Agent."
-                        : "Yêu cầu thực thi này đã được đánh dấu hủy trước đó.";
+                        ? I18nMessages.msg("agent.exec.cancel.cancelling")
+                        : I18nMessages.msg("agent.exec.cancel.already_cancelled");
                 return CancelChatResponse.builder()
                         .requestId(trimmedRequestId)
                         .conversationId(execution.getTurnContext().getConversationId() != null
@@ -116,7 +117,7 @@ public class AgentExecutionRegistry {
                     .turnId(null)
                     .cancelled(true)
                     .status("NOT_FOUND_OR_COMPLETED")
-                    .message("Không tìm thấy tác vụ đang chạy hoặc tác vụ đã hoàn tất.")
+                    .message(I18nMessages.msg("agent.exec.cancel.not_found"))
                     .build();
         }
 
@@ -136,7 +137,7 @@ public class AgentExecutionRegistry {
                     .turnId(null)
                     .cancelled(true)
                     .status("NOT_FOUND_OR_COMPLETED")
-                    .message("Không tìm thấy tác vụ đang chạy trong cuộc hội thoại này.")
+                    .message(I18nMessages.msg("agent.exec.cancel.not_found_in_conv"))
                     .build();
         }
 
@@ -150,8 +151,8 @@ public class AgentExecutionRegistry {
 
         String status = anyNewlyCancelled ? "CANCELLING" : "ALREADY_CANCELLED";
         String message = anyNewlyCancelled
-                ? "Đã gửi yêu cầu hủy thực thi AI Agent."
-                : "Yêu cầu thực thi này đã được đánh dấu hủy trước đó.";
+                ? I18nMessages.msg("agent.exec.cancel.cancelling")
+                : I18nMessages.msg("agent.exec.cancel.already_cancelled");
         return CancelChatResponse.builder()
                 .requestId(last.getRequestId())
                 .conversationId(conversationId.toString())

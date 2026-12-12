@@ -48,14 +48,14 @@ public class AuthFilter implements GatewayFilter {
         // Check authorization header
         if (!request.getHeaders().containsHeader(HttpHeaders.AUTHORIZATION)) {
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
             );
         }
 
         String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
             );
         }
 
@@ -64,7 +64,7 @@ public class AuthFilter implements GatewayFilter {
         try {
             if (!jwtUtil.isTokenValid(token)) {
                 return Mono.error(
-                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
                 );
             }
 
@@ -75,7 +75,7 @@ public class AuthFilter implements GatewayFilter {
             FindUserResponse fResponse = apiGatewayClient.checkIfUserExists(userId);
             if (fResponse == null || !fResponse.getExists()) {
                 return Mono.error(
-                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
                 );
             }
 
@@ -95,7 +95,7 @@ public class AuthFilter implements GatewayFilter {
         } catch (Exception e) {
             // Invalid token, throw error
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase(), e)
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized", e)
             );
         }
     }

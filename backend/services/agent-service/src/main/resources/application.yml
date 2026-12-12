@@ -57,6 +57,13 @@ app:
       index-list-size: ${PGVECTOR_INDEX_LIST_SIZE}
       create-table: ${PGVECTOR_CREATE_TABLE}
       drop-table-first: ${PGVECTOR_DROP_TABLE_FIRST}
+    intent-router:
+      enabled: ${AGENT_INTENT_ROUTER_ENABLED}
+      model-name: ${AGENT_INTENT_ROUTER_MODEL_NAME}
+      max-completion-tokens: ${AGENT_INTENT_ROUTER_MAX_COMPLETION_TOKENS}
+      timeout-seconds: ${AGENT_INTENT_ROUTER_TIMEOUT_SECONDS}
+      fail-open: ${AGENT_INTENT_ROUTER_FAIL_OPEN}
+      min-reject-confidence: ${AGENT_INTENT_ROUTER_MIN_REJECT_CONFIDENCE}
 
   minio:
     endpoint: ${STORAGE_MINIO_ENDPOINT}

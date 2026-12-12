@@ -19,6 +19,8 @@ import vn.edu.hust.kat.agentservice.dto.ConfirmActionResponse;
 import vn.edu.hust.kat.agentservice.dto.conversation.AuditActionSummaryDto;
 import vn.edu.hust.kat.agentservice.dto.undo.TurnUndoResponse;
 import vn.edu.hust.kat.agentservice.exception.AgentExecutionCancelledException;
+import vn.edu.hust.kat.agentservice.intent.IntentDecision;
+import vn.edu.hust.kat.agentservice.intent.IntentRouterService;
 import vn.edu.hust.kat.agentservice.security.UserPrincipal;
 import vn.edu.hust.kat.agentservice.service.ActionConfirmationService;
 import vn.edu.hust.kat.agentservice.service.AgentExecutionRegistry;
@@ -26,6 +28,7 @@ import vn.edu.hust.kat.agentservice.service.ChatConversationService;
 import vn.edu.hust.kat.agentservice.service.UndoService;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +45,7 @@ public class AgentChatController {
     private final ChatConversationService chatConversationService;
     private final AgentExecutionRegistry agentExecutionRegistry;
     private final UndoService undoService;
+    private final IntentRouterService intentRouterService;
 
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<ChatResponse>> chat(
@@ -66,6 +70,37 @@ public class AgentChatController {
         userContextManager.setCurrentTurnContext(turnContext);
         try {
             agentExecutionRegistry.register(userUuid, requestId, turnContext, null);
+
+            boolean hasExistingConversation = request.getConversationId() != null && !request.getConversationId().isBlank();
+            IntentDecision intentDecision = intentRouterService.classify(
+                    memoryId,
+                    request.getMessage(),
+                    request.getConfirmationToken(),
+                    hasExistingConversation
+            );
+            if (turnContext.isCancelled()) {
+                return ResponseEntity.ok(handleCancelledSyncTurn(userUuid, turnContext, request.getMessage()));
+            }
+            if (!intentDecision.shouldRouteToAgent()) {
+                chatConversationService.recordDirectReplyTurn(
+                        turnContext,
+                        request.getMessage(),
+                        intentDecision.getDirectReply(),
+                        false
+                );
+                ChatResponse shortCircuitResponse = ChatResponse.builder()
+                        .conversationId(conversationId)
+                        .turnId(turnContext.getTurnId())
+                        .reply(intentDecision.getDirectReply())
+                        .pendingProposals(null)
+                        .undoableActions(null)
+                        .cancelled(false)
+                        .intentCategory(intentDecision.getCategory().name())
+                        .routedToAgent(false)
+                        .build();
+                return ResponseEntity.ok(ApiResponse.success(shortCircuitResponse));
+            }
+
             String reply = cloudAgent.chat(memoryId, effectiveMessage);
             if (turnContext.isCancelled()) {
                 return ResponseEntity.ok(handleCancelledSyncTurn(userUuid, turnContext, request.getMessage()));
@@ -81,6 +116,8 @@ public class AgentChatController {
                     .pendingProposals(pendingProposals.isEmpty() ? null : pendingProposals)
                     .undoableActions(undoableActions.isEmpty() ? null : undoableActions)
                     .cancelled(false)
+                    .intentCategory(intentDecision.getCategory().name())
+                    .routedToAgent(true)
                     .build();
 
             return ResponseEntity.ok(ApiResponse.success(response));
@@ -168,18 +205,15 @@ public class AgentChatController {
 
     private String buildCancelReplyMessage(int totalActions, int undoneCount, int failedCount) {
         if (totalActions == 0 && failedCount == 0) {
-            return "Đã hủy thực thi theo yêu cầu của bạn.";
+            return I18nMessages.msg("agent.chat.cancel.none");
         }
         if (failedCount == 0) {
-            return String.format("Đã hủy thực thi theo yêu cầu của bạn và đã tự động hoàn tác %d thao tác.", undoneCount);
+            return I18nMessages.msg("agent.chat.cancel.undone", undoneCount);
         }
         if (totalActions == 0) {
-            return "Đã hủy thực thi theo yêu cầu của bạn, nhưng quá trình kiểm tra hoàn tác gặp sự cố.";
+            return I18nMessages.msg("agent.chat.cancel.rollback_error");
         }
-        return String.format(
-                "Đã hủy thực thi theo yêu cầu của bạn. Đã hoàn tác %d/%d thao tác (%d thao tác hoàn tác thất bại).",
-                undoneCount, totalActions, failedCount
-        );
+        return I18nMessages.msg("agent.chat.cancel.partial", undoneCount, totalActions, failedCount);
     }
 
     private String resolveRequestId(String requestId) {
@@ -196,7 +230,7 @@ public class AgentChatController {
         try {
             return UUID.fromString(raw.trim());
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException(fieldName + " không đúng định dạng UUID: " + raw);
+            throw new BadRequestException("error.invalid_uuid", fieldName, raw);
         }
     }
 
@@ -219,9 +253,10 @@ public class AgentChatController {
     }
 
     private String buildEffectiveMessage(String rawMessage, String confirmationToken) {
+        String localeSuffix = "\n[USER_LOCALE: " + I18nMessages.currentLanguage() + "]";
         if (confirmationToken != null && !confirmationToken.isBlank()) {
-            return rawMessage + "\n[CONFIRMATION_TOKEN: " + confirmationToken.trim() + "]";
+            return rawMessage + localeSuffix + "\n[CONFIRMATION_TOKEN: " + confirmationToken.trim() + "]";
         }
-        return rawMessage;
+        return rawMessage + localeSuffix;
     }
 }

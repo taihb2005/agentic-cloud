@@ -435,4 +435,36 @@ public interface FsNodeRepository extends JpaRepository<FsNode, Long>, JpaSpecif
         WHERE user_id = :userId
     """, nativeQuery = true)
     int deleteAllByUserId(@Param("userId") UUID userId);
+
+    @Query(value = """
+        SELECT id FROM fs_nodes
+        WHERE id = :nodeId
+        FOR UPDATE
+        """, nativeQuery = true)
+    Optional<Long> lockNodeById(@Param("nodeId") Long nodeId);
+
+    @Query(value = """
+        SELECT name FROM fs_nodes
+        WHERE user_id = :userId
+          AND ((CAST(:parentId AS bigint) IS NULL AND parent_id IS NULL) OR parent_id = CAST(:parentId AS bigint))
+          AND name LIKE CAST(:likePattern AS varchar) ESCAPE '\\'
+          AND id <> COALESCE(CAST(:excludeNodeId AS bigint), -1)
+          AND deleted_at IS NULL
+          AND (node_status IS NULL OR node_status <> 'DELETED')
+        """, nativeQuery = true)
+    List<String> findActiveSiblingNamesByPrefix(
+            @Param("userId") UUID userId,
+            @Param("parentId") Long parentId,
+            @Param("likePattern") String likePattern,
+            @Param("excludeNodeId") Long excludeNodeId
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE fs_nodes
+        SET name = :newName,
+            updated_at = LOCALTIMESTAMP
+        WHERE id = :nodeId
+        """, nativeQuery = true)
+    int renameNode(@Param("nodeId") Long nodeId, @Param("newName") String newName);
 }

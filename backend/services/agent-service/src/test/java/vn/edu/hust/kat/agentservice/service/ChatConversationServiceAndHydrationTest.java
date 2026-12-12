@@ -292,4 +292,69 @@ class ChatConversationServiceAndHydrationTest {
         verify(redisTemplate).delete("agent:stm:chat:" + memoryId);
         verify(valueOperations).set(eq("agent:stm:chat:" + memoryId), anyString(), any(Duration.class));
     }
+
+    @Test
+    void recordDirectReplyTurn_OnMultiTurnConversation_PersistsWithoutDuplicatingStaleRedisTurnAndSkipsRedisWriteWhenDisabled() {
+        UUID convId = UUID.randomUUID();
+        UUID turn2Id = UUID.randomUUID();
+
+        ChatMessage turn1Leaf = ChatMessage.builder()
+                .id(UUID.randomUUID())
+                .sequenceNumber(2)
+                .role(ChatMessage.Role.AI)
+                .status(ChatMessage.Status.ACTIVE)
+                .build();
+
+        ChatConversation conv = ChatConversation.builder()
+                .id(convId)
+                .userId(userId)
+                .title("Multi-turn")
+                .status(ChatConversation.Status.ACTIVE)
+                .activeLeafMessage(turn1Leaf)
+                .currentTurnNumber(1)
+                .lastSequenceNumber(2)
+                .build();
+
+        when(conversationRepository.findByIdAndUserIdAndStatusNot(convId, userId, ChatConversation.Status.DELETED))
+                .thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(ChatConversation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        List<ChatMessage> persisted = new ArrayList<>();
+        when(messageRepository.save(any(ChatMessage.class))).thenAnswer(inv -> {
+            ChatMessage msg = inv.getArgument(0);
+            if (msg.getId() == null) {
+                msg.setId(UUID.randomUUID());
+            }
+            persisted.add(msg);
+            return msg;
+        });
+
+        ChatTurnContext turn2Ctx = ChatTurnContext.builder()
+                .userId(userId)
+                .conversationId(convId)
+                .turnId(turn2Id)
+                .turnNumber(2)
+                .build();
+
+        conversationService.recordDirectReplyTurn(
+                turn2Ctx,
+                "Viết code Java giúp tôi",
+                "Tôi chỉ hỗ trợ quản lý tệp trên agentic-cloud.",
+                false
+        );
+
+        assertEquals(2, persisted.size());
+        assertEquals(ChatMessage.Role.USER, persisted.get(0).getRole());
+        assertEquals(3, persisted.get(0).getSequenceNumber());
+        assertSame(turn1Leaf, persisted.get(0).getParentMessage());
+
+        assertEquals(ChatMessage.Role.AI, persisted.get(1).getRole());
+        assertEquals(4, persisted.get(1).getSequenceNumber());
+        assertSame(persisted.get(0), persisted.get(1).getParentMessage());
+
+        assertSame(persisted.get(1), conv.getActiveLeafMessage());
+        assertEquals(2, conv.getCurrentTurnNumber());
+        assertEquals(4, conv.getLastSequenceNumber());
+        verifyNoInteractions(redisTemplate);
+    }
 }

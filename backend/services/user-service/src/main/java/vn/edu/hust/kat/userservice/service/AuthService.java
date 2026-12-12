@@ -50,7 +50,7 @@ public class AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         if (userRepository.existsByUsername(request.getUsername())) {
-            throw new DuplicateResourceException("Người dùng đã được đăng ký: " + request.getUsername());
+            throw new DuplicateResourceException("user.auth.duplicate_username", request.getUsername());
         }
 
         Role userRole = roleRepository.findByName("ROLE_USER")
@@ -110,10 +110,10 @@ public class AuthService {
     @Transactional
     public AuthResponse refresh(RefreshTokenRequest request) {
         RefreshToken token = refreshTokenRepository.findByToken(request.getRefreshToken())
-                .orElseThrow(() -> new BadRequestException("Token không hợp lệ"));
+                .orElseThrow(() -> new BadRequestException("user.auth.invalid_token"));
 
         if (token.isRevoked() || !jwtService.isTokenValid(token.getToken())) {
-            throw new BadRequestException("Token đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại");
+            throw new BadRequestException("user.auth.expired_token");
         }
 
         User user = token.getUser();

@@ -32,9 +32,11 @@ import vn.edu.hust.kat.storageservice.utils.Constants;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -44,6 +46,8 @@ public class FsNodeService {
 
     private final FsNodeRepository fsNodeRepository;
     private final FsShareRepository fsShareRepository;
+    private final NodeNameResolver nodeNameResolver;
+
 
     @Transactional(readOnly = true)
     public Optional<FsNode> findRootNodeByUserId(UUID userId) {
@@ -248,6 +252,9 @@ public class FsNodeService {
         String dstNodePath = dstNode.getMaterializedPath();
         Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
 
+        fsNodeRepository.lockNodeById(dstNodeId);
+        Set<String> reservedNamesInDst = new HashSet<>();
+
         String resultParentId =
                 dstNode.getParent() == null
                         && request.getDstNodeId() == null
@@ -281,6 +288,8 @@ public class FsNodeService {
 
                 Long srcNodeId = srcNode.getId();
                 String srcNodePath = srcNode.getMaterializedPath();
+                boolean isFolder = Boolean.TRUE.equals(srcNode.getIsFolder());
+                String originalName = srcNode.getName();
 
                 /*
                  * Không được di chuyển node vào chính nó
@@ -296,18 +305,17 @@ public class FsNodeService {
                 }
 
                 /*
-                 * Kiểm tra trùng tên
+                 * Tự động đổi tên nếu trùng tên tại thư mục đích
                  */
-                boolean duplicated = fsNodeRepository.existsActiveNodeByParentAndName(userId, dstNodeId, srcNode.getName(), srcNodeId);
-
-                if (duplicated) {
-
-                    failed.add(OperationFailure.nameAlreadyExists()
-                                    .body("Đã tồn tại file hoặc thư mục " + "cùng tên trong thư mục đích", failureData)
-                    );
-
-                    continue;
-                }
+                String resolvedName = nodeNameResolver.resolveUniqueName(
+                        userId,
+                        dstNodeId,
+                        originalName,
+                        isFolder,
+                        srcNodeId,
+                        reservedNamesInDst
+                );
+                boolean renamed = !Objects.equals(originalName, resolvedName);
 
                 /*
                  * Dọn các lazy link INHERITED cũ nếu di chuyển sang phạm vi chia sẻ khác
@@ -320,10 +328,16 @@ public class FsNodeService {
                     fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
                 }
 
+                if (renamed) {
+                    fsNodeRepository.renameNode(srcNodeId, resolvedName);
+                    log.info("Đổi tên node {} khi di chuyển vào {}: '{}' -> '{}'",
+                            srcNodeId, dstNodeId, originalName, resolvedName);
+                }
+
                 /*
                  * Thực hiện move
                  */
-                if (Boolean.TRUE.equals(srcNode.getIsFolder())) {
+                if (isFolder) {
 
                     fsNodeRepository.moveFolderAndDescendents(srcNodeId, dstNodeId, srcNodePath, dstNodePath);
 
@@ -338,6 +352,9 @@ public class FsNodeService {
                 succeeded.add(MoveResult.builder()
                                 .nodeId(srcNodeIdStr)
                                 .parentId(resultParentId)
+                                .name(resolvedName)
+                                .originalName(originalName)
+                                .renamed(renamed)
                                 .build());
 
             } catch (ResourceNotFoundException e) {
@@ -400,6 +417,18 @@ public class FsNodeService {
         }
 
         try {
+            fsNodeRepository.lockNodeById(dstNodeId);
+            boolean isFolder = Boolean.TRUE.equals(srcNode.getIsFolder());
+            String originalName = srcNode.getName();
+            String resolvedName = nodeNameResolver.resolveUniqueName(
+                    userId,
+                    dstNodeId,
+                    originalName,
+                    isFolder,
+                    srcNodeId
+            );
+            boolean renamed = !Objects.equals(originalName, resolvedName);
+
             Long srcShareRootId = resolveActiveExplicitShareRootNodeId(srcNode, false);
             Long dstShareRootId = resolveActiveExplicitShareRootNodeId(dstNode, true);
             if (fsShareRepository != null
@@ -409,7 +438,13 @@ public class FsNodeService {
                 fsShareRepository.revokeInheritedSharesInSubtree(srcNodePath);
             }
 
-            if (Boolean.TRUE.equals(srcNode.getIsFolder())) {
+            if (renamed) {
+                fsNodeRepository.renameNode(srcNodeId, resolvedName);
+                log.info("Đổi tên node {} khi di chuyển vào {}: '{}' -> '{}'",
+                        srcNodeId, dstNodeId, originalName, resolvedName);
+            }
+
+            if (isFolder) {
                 int affected = fsNodeRepository.moveFolderAndDescendents(srcNodeId, dstNodeId, srcNodePath, dstNodePath);
                 log.info("Di chuyển thư mục từ {} đến {} thành công, có {} dòng ảnh hưởng", srcNodeId, dstNodeId, affected);
             } else {

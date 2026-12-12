@@ -41,6 +41,7 @@ public class FileUploadService {
     private final QuotaService quotaService;
     private final MinioStorageService minioStorageService;
     private final MinioProperties minioProperties;
+    private final NodeNameResolver nodeNameResolver;
 
     @Transactional
     public UploadUrlsResponse getUploadUrls(UUID userId, UploadUrlRequest request) {
@@ -71,44 +72,49 @@ public class FileUploadService {
             throw new BadRequestException("Dung lượng tải lên vượt quá giới hạn lưu trữ cho phép (Quota exceeded)");
         }
 
-        // Kiểm tra trùng lặp tên trong chính request
-        Set<String> seenNamesInFolder = new HashSet<>();
-        for (FileUploadItemRequest file : request.getFiles()) {
-            String folderKey = (file.getParentId() == null ? "root" : file.getParentId().trim()) + ":" + file.getName().trim();
-            if (!seenNamesInFolder.add(folderKey)) {
-                throw new BadRequestException("Tên file bị trùng lặp trong cùng thư mục: " + file.getName());
-            }
-        }
-
         List<PresignedUrlResponse> presignedUrls = new ArrayList<>();
+        Map<Long, Set<String>> reservedNamesByParent = new HashMap<>();
+        Set<Long> lockedParentIds = new HashSet<>();
 
         for (FileUploadItemRequest item : request.getFiles()) {
-            String fileName = item.getName().trim();
+            String requestedFileName = item.getName().trim();
             String fileHash = item.getHash().trim();
             Long fileSize = item.getSize();
             String mimeType = item.getMimeType() != null && !item.getMimeType().isBlank() ? item.getMimeType().trim() : null;
 
-            // Kiểm tra thư mục cha
+            // Kiểm tra thư mục cha và khóa hàng thư mục cha để cấp tên an toàn khi đồng thời
             FsNode parentFolder = fsNodeService.resolveAndValidateFolder(userId, item.getParentId(), true);
+            if (lockedParentIds.add(parentFolder.getId())) {
+                fsNodeRepository.lockNodeById(parentFolder.getId());
+            }
+
+            Set<String> reservedNames = reservedNamesByParent.computeIfAbsent(parentFolder.getId(), k -> new HashSet<>());
 
             long thresholdBytes = minioProperties.getMultipartThresholdBytes();
             boolean requiresMultipart = fileSize != null && fileSize >= thresholdBytes;
 
             // Kiểm tra khả năng resume nếu là file lớn đang upload dở dang (PENDING)
             Optional<FsNode> resumableNodeOpt = requiresMultipart
-                    ? fsNodeRepository.findResumableMultipartNode(userId, parentFolder.getId(), fileName, fileHash, fileSize)
+                    ? fsNodeRepository.findResumableMultipartNode(userId, parentFolder.getId(), requestedFileName, fileHash, fileSize)
                     : Optional.empty();
 
             if (resumableNodeOpt.isPresent()) {
                 FsNode resumableNode = resumableNodeOpt.get();
-                presignedUrls.add(buildResumableMultipartResponse(resumableNode, fileSize, mimeType));
+                reservedNames.add(resumableNode.getName());
+                presignedUrls.add(buildResumableMultipartResponse(resumableNode, fileSize, mimeType, requestedFileName));
                 continue;
             }
 
-            // Kiểm tra trùng tên file trong thư mục đích
-            if (fsNodeRepository.existsActiveNodeByParentAndName(userId, parentFolder.getId(), fileName, -1L)) {
-                throw new BadRequestException("Tệp tin có tên '" + fileName + "' đã tồn tại trong thư mục đích.");
-            }
+            // Tự động đổi tên file nếu trùng tên trong thư mục đích hoặc trùng trong cùng batch
+            String fileName = nodeNameResolver.resolveUniqueName(
+                    userId,
+                    parentFolder.getId(),
+                    requestedFileName,
+                    false,
+                    -1L,
+                    reservedNames
+            );
+            boolean renamed = !Objects.equals(requestedFileName, fileName);
 
             // Kiểm tra fileHash để xem file đã tồn tại trên hệ thống MinIO chưa (Deduplication)
             Optional<FsNode> existingActiveFile = fsNodeRepository.findFirstByFileHashAndNodeStatusAndDeletedAtIsNull(
@@ -154,6 +160,9 @@ public class FileUploadService {
 
                 presignedUrls.add(PresignedUrlResponse.builder()
                         .nodeId(String.valueOf(instantNode.getId()))
+                        .name(fileName)
+                        .originalName(requestedFileName)
+                        .renamed(renamed)
                         .url(null)
                         .instantUploaded(true)
                         .expiresAt(null)
@@ -199,7 +208,7 @@ public class FileUploadService {
                     pendingNode = fsNodeRepository.save(pendingNode);
 
                     PresignedUrlResponse multipartResponse = buildMultipartResponse(
-                            pendingNode, uploadId, partSize, fileSize, Collections.emptyList()
+                            pendingNode, uploadId, partSize, fileSize, Collections.emptyList(), requestedFileName, renamed
                     );
                     presignedUrls.add(multipartResponse);
 
@@ -213,6 +222,9 @@ public class FileUploadService {
 
                     presignedUrls.add(PresignedUrlResponse.builder()
                             .nodeId(String.valueOf(pendingNode.getId()))
+                            .name(fileName)
+                            .originalName(requestedFileName)
+                            .renamed(renamed)
                             .url(presignedUrl)
                             .instantUploaded(false)
                             .isMultipart(false)
@@ -330,7 +342,12 @@ public class FileUploadService {
         log.info("Đã hủy phiên multipart và xóa pending node {} cho user {}", nodeId, userId);
     }
 
-    private PresignedUrlResponse buildResumableMultipartResponse(FsNode resumableNode, long fileSize, String mimeType) {
+    private PresignedUrlResponse buildResumableMultipartResponse(
+            FsNode resumableNode,
+            long fileSize,
+            String mimeType,
+            String requestedFileName
+    ) {
         Optional<List<MinioStorageService.UploadedPartInfo>> existingPartsOpt = minioStorageService.listUploadedParts(
                 resumableNode.getStorageBucketName(),
                 resumableNode.getS3ObjectKey(),
@@ -358,7 +375,9 @@ public class FileUploadService {
                     resumableNode.getMultipartUploadId(),
                     partSize,
                     fileSize,
-                    uploadedParts
+                    uploadedParts,
+                    requestedFileName,
+                    false
             );
         }
 
@@ -376,7 +395,15 @@ public class FileUploadService {
         log.info("Phiên multipart cũ đã hết hạn, tạo uploadId={} mới cho pending node {}",
                 newUploadId, resumableNode.getId());
 
-        return buildMultipartResponse(resumableNode, newUploadId, partSize, fileSize, Collections.emptyList());
+        return buildMultipartResponse(
+                resumableNode,
+                newUploadId,
+                partSize,
+                fileSize,
+                Collections.emptyList(),
+                requestedFileName,
+                false
+        );
     }
 
     private PresignedUrlResponse buildMultipartResponse(
@@ -384,7 +411,9 @@ public class FileUploadService {
             String uploadId,
             long partSize,
             long fileSize,
-            List<MultipartCompletedPartDto> uploadedParts
+            List<MultipartCompletedPartDto> uploadedParts,
+            String originalName,
+            boolean renamed
     ) {
         int totalParts = (int) Math.max(1, (fileSize + partSize - 1) / partSize);
         Set<Integer> uploadedPartNumbers = uploadedParts.stream()
@@ -415,6 +444,9 @@ public class FileUploadService {
 
         return PresignedUrlResponse.builder()
                 .nodeId(String.valueOf(node.getId()))
+                .name(node.getName())
+                .originalName(originalName)
+                .renamed(renamed)
                 .url(null)
                 .instantUploaded(false)
                 .isMultipart(true)

@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.common.api.response.BatchOperationResponse;
 import vn.edu.hust.kat.storageservice.dto.request.BatchNodesRequest;
 import vn.edu.hust.kat.storageservice.dto.request.CreateFolderRequest;
@@ -80,7 +81,7 @@ public class FsNodeController {
                 sorts
         );
 
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.get_list_success"), response));
     }
 
     @GetMapping("/starred")
@@ -93,7 +94,7 @@ public class FsNodeController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         PagedResponse<NodeResponse> response = fsNodeService.getStarredNodes(userId, page, size, sorts);
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách gắn sao thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.node.starred_list_success"), response));
     }
 
     @GetMapping("/{id}")
@@ -108,7 +109,7 @@ public class FsNodeController {
         NodeResponse nodeResponse = fsNodeService.getNodeMetadata(userId, id);
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Lấy metadata thành công", nodeResponse));
+                .body(ApiResponse.success(I18nMessages.msg("storage.node.metadata_success"), nodeResponse));
     }
 
     @PatchMapping("{id}")
@@ -124,7 +125,7 @@ public class FsNodeController {
         NodeResponse nodeResponse = fsNodeService.updateNode(userId, id, request);
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Cập nhật thành công", nodeResponse));
+                .body(ApiResponse.success(I18nMessages.msg("storage.common.update_success"), nodeResponse));
     }
 
     @DeleteMapping
@@ -145,7 +146,9 @@ public class FsNodeController {
         log.info("Xóa mềm nodes: userId={}, nodeIds={}", userId, nodeIds);
 
         BatchOperationResponse<DeleteResult, NodeFailureResult> response = fsNodeService.softDeleteNodes(userId, nodeIds);
-        String message = response.getFailedCount() == 0 ? "Xóa node hoàn tất" : "Xóa node hoàn tất, có node thất bại";
+        String message = response.getFailedCount() == 0
+                ? I18nMessages.msg("storage.node.soft_delete_success")
+                : I18nMessages.msg("storage.node.soft_delete_partial");
 
         return ResponseEntity.ok(ApiResponse.success(message, response));
     }
@@ -162,7 +165,9 @@ public class FsNodeController {
                 userId, request != null ? request.getSrcNodeIds() : null, request != null ? request.getDstNodeId() : null);
 
         BatchOperationResponse<MoveResult, NodeFailureResult> response = fsNodeService.moveNodes(userId, request);
-        String message = response.getFailedCount() == 0 ? "Di chuyển node hoàn tất" : "Di chuyển node hoàn tất, có node thất bại";
+        String message = response.getFailedCount() == 0
+                ? I18nMessages.msg("storage.node.move_success")
+                : I18nMessages.msg("storage.node.move_partial");
 
         return ResponseEntity.ok(ApiResponse.success(message, response));
     }
