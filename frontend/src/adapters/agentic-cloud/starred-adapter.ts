@@ -17,6 +17,7 @@ import {
 import { ApiClient, apiClient as defaultApiClient } from './api-client'
 import { calculateSha256 } from './hash'
 import type { DownloadUrlsResponse, NodeResponse, PagedResponse, UploadUrlsResponse } from './types'
+import { i18n } from '../../i18n'
 
 export type AgenticCloudStarredAdapterOptions = {
 	client?: ApiClient
@@ -43,6 +44,10 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			this.client = defaultApiClient
 		}
 		this.onStorageMutated = options.onStorageMutated
+	}
+
+	private get t() {
+		return i18n.getFixedT(this.client.getLocale(), 'adapters')
 	}
 
 	clearPathCache(): void {
@@ -130,7 +135,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			})
 
 			if (!response.success || !response.data) {
-				throw new FileBrowserAdapterError('not_found', response.message || 'Không thể tải danh sách gắn sao.')
+				throw new FileBrowserAdapterError('not_found', response.message || this.t('starred.listFailed'))
 			}
 
 			if (page === 0) {
@@ -171,7 +176,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 		const parentId = this.pathToId.get(normalized)
 		if (!parentId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.folderNotFound', { path: normalized }))
 		}
 
 		const response = await this.client.get<PagedResponse<NodeResponse>>('/api/v1/storage-service/nodes', {
@@ -182,7 +187,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!response.success || !response.data) {
-			throw new FileBrowserAdapterError('not_found', response.message || 'Không thể tải danh sách tệp.')
+			throw new FileBrowserAdapterError('not_found', response.message || this.t('storage.listFailed'))
 		}
 
 		if (page === 0) {
@@ -207,12 +212,12 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		const folderName = getFileBrowserBasename(normalized)
 
 		if (parentPath === ROOT_PATH) {
-			throw new FileBrowserAdapterError('not_supported', 'Không thể tạo thư mục trực tiếp tại danh sách Đã gắn sao.')
+			throw new FileBrowserAdapterError('not_supported', this.t('starred.createFolderAtRootNotSupported'))
 		}
 
 		const parentId = this.pathToId.get(parentPath)
 		if (!parentId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục cha: ${parentPath}`)
+			throw new FileBrowserAdapterError('not_found', this.t('share.parentFolderNotFound', { path: parentPath }))
 		}
 
 		const res = await this.client.post<NodeResponse>('/api/v1/storage-service/nodes/folders', {
@@ -221,7 +226,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Không thể tạo thư mục mới.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.createFolderFailed'))
 		}
 
 		return this.registerNode(normalized, res.data, false)
@@ -231,7 +236,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy phần tử để đổi tên: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.renameTargetNotFound', { path: normalized }))
 		}
 
 		const res = await this.client.patch<NodeResponse>(`/api/v1/storage-service/nodes/${nodeId}`, {
@@ -239,7 +244,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Đổi tên thất bại.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.renameFailed'))
 		}
 
 		const node = res.data
@@ -307,7 +312,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Xóa tệp/thư mục thất bại.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.deleteFailed'))
 		}
 
 		for (const norm of normalizedPaths) {
@@ -325,7 +330,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 	async bulkDownloadUrl(paths: string[]): Promise<{ url: string; expiresAt: string; fileName?: string }> {
 		if (!paths || paths.length === 0) {
-			throw new FileBrowserAdapterError('invalid_path', 'Danh sách đường dẫn tải xuống không được để trống.')
+			throw new FileBrowserAdapterError('invalid_path', this.t('storage.downloadPathsEmpty'))
 		}
 
 		const normalizedPaths = paths.map((p) => normalizeFileBrowserPath(p))
@@ -333,7 +338,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		for (const normalized of normalizedPaths) {
 			const nodeId = this.pathToId.get(normalized)
 			if (!nodeId) {
-				throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của phần tử: ${normalized}`)
+				throw new FileBrowserAdapterError('not_found', this.t('storage.itemIdNotFound', { path: normalized }))
 			}
 			nodeIds.push(nodeId)
 		}
@@ -355,7 +360,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của tệp: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.fileIdNotFound', { path: normalized }))
 		}
 
 		const res = await this.client.post<DownloadUrlsResponse>(
@@ -370,7 +375,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		)
 
 		if (!res.success || !res.data?.download_urls?.length) {
-			throw new FileBrowserAdapterError('access_denied', res.message || 'Không thể tạo URL tải xuống.')
+			throw new FileBrowserAdapterError('access_denied', res.message || this.t('storage.downloadUrlFailed'))
 		}
 
 		return res.data.download_urls[0].url
@@ -382,7 +387,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 		if (parentPath === ROOT_PATH) {
 			if (opts?.onConflict !== 'replace' || !this.pathToId.has(normalized)) {
-				throw new FileBrowserAdapterError('not_supported', 'Không thể tải tệp trực tiếp vào danh sách Đã gắn sao.')
+				throw new FileBrowserAdapterError('not_supported', this.t('starred.uploadAtRootNotSupported'))
 			}
 
 			const realParentId = this.pathToParentId.get(normalized) ?? null
@@ -401,7 +406,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			} else if (presigned.url) {
 				await this.putToMinio(presigned.url, file, opts)
 			} else {
-				throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
+				throw new FileBrowserAdapterError('conflict', this.t('storage.missingUploadUrl'))
 			}
 
 			if (wasStarred) {
@@ -435,7 +440,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 
 		const parentId = this.pathToId.get(parentPath)
 		if (!parentId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục: ${parentPath}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.folderNotFound', { path: parentPath }))
 		}
 
 		if (this.pathToId.has(normalized)) {
@@ -461,7 +466,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 		} else if (presigned.url) {
 			await this.putToMinio(presigned.url, file, opts)
 		} else {
-			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
+			throw new FileBrowserAdapterError('conflict', this.t('storage.missingUploadUrl'))
 		}
 
 		this.pathToId.set(normalized, nodeId)
@@ -514,11 +519,11 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			}
 
 			xhr.onerror = () => {
-				reject(new FileBrowserAdapterError('access_denied', 'Lỗi mạng khi tải lên MinIO.'))
+				reject(new FileBrowserAdapterError('access_denied', this.t('storage.uploadNetworkError')))
 			}
 
 			xhr.onabort = () => {
-				reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+				reject(new FileBrowserAdapterError('aborted', this.t('storage.uploadAborted')))
 			}
 
 			xhr.send(file)
@@ -541,7 +546,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			}
 		}
 
-		throw new FileBrowserAdapterError('conflict', `Không thể cấp phát tên tệp duy nhất cho ${path}`)
+		throw new FileBrowserAdapterError('conflict', this.t('starred.allocateUniqueNameFailed', { path }))
 	}
 
 	private async requestUploadUrl(
@@ -575,7 +580,7 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 				})
 
 				if (!res.success || !res.data?.presigned_urls?.length) {
-					throw new FileBrowserAdapterError('conflict', res.message || 'Không thể yêu cầu URL tải lên.')
+					throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.requestUploadUrlFailed'))
 				}
 
 				return {
@@ -596,19 +601,19 @@ export class AgenticCloudStarredAdapter implements FileBrowserAdapter<Record<str
 			}
 		}
 
-		throw new FileBrowserAdapterError('conflict', 'Không thể yêu cầu URL tải lên do trùng tên tệp.')
+		throw new FileBrowserAdapterError('conflict', this.t('starred.uploadConflict'))
 	}
 
 	async stat(path: string): Promise<FileNode<Record<string, unknown>>> {
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy node: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.nodeNotFound', { id: normalized }))
 		}
 
 		const res = await this.client.get<NodeResponse>(`/api/v1/storage-service/nodes/${nodeId}`)
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('not_found', res.message || 'Không tìm thấy thông tin tệp.')
+			throw new FileBrowserAdapterError('not_found', res.message || this.t('storage.fileInfoNotFound'))
 		}
 
 		return this.registerNode(normalized, res.data, this.pathToStarred.get(normalized) ?? false)

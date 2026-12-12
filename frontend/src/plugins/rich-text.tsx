@@ -2,38 +2,38 @@ import DOMPurify from 'dompurify'
 import { Bold, Code, Heading2, Italic, Link as LinkIcon, List, ListOrdered } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import Squire from 'squire-rte'
+import { i18n } from '../i18n'
 
-type Command = { id: string; label: string; icon: LucideIcon; tag: string; run: (editor: Squire) => void }
+type CommandId = 'bold' | 'italic' | 'heading' | 'bullets' | 'numbers' | 'link' | 'code'
+type Command = { id: CommandId; icon: LucideIcon; tag: string; run: (editor: Squire) => void }
 
 const COMMANDS: Array<Command | '|'> = [
-	{ id: 'bold', label: 'In đậm', icon: Bold, tag: 'B', run: (editor) => toggle(editor, 'B', 'bold', 'removeBold') },
+	{ id: 'bold', icon: Bold, tag: 'B', run: (editor) => toggle(editor, 'B', 'bold', 'removeBold') },
 	{
 		id: 'italic',
-		label: 'In nghiêng',
 		icon: Italic,
 		tag: 'I',
 		run: (editor) => toggle(editor, 'I', 'italic', 'removeItalic')
 	},
 	'|',
-	{ id: 'heading', label: 'Tiêu đề', icon: Heading2, tag: 'H2', run: toggleHeading },
+	{ id: 'heading', icon: Heading2, tag: 'H2', run: toggleHeading },
 	{
 		id: 'bullets',
-		label: 'Danh sách dấu đầu dòng',
 		icon: List,
 		tag: 'UL',
 		run: (editor) => (editor.hasFormat('UL') ? editor.removeList() : editor.makeUnorderedList())
 	},
 	{
 		id: 'numbers',
-		label: 'Danh sách đánh số',
 		icon: ListOrdered,
 		tag: 'OL',
 		run: (editor) => (editor.hasFormat('OL') ? editor.removeList() : editor.makeOrderedList())
 	},
 	'|',
-	{ id: 'link', label: 'Liên kết', icon: LinkIcon, tag: 'A', run: () => undefined },
-	{ id: 'code', label: 'Mã nguồn', icon: Code, tag: 'CODE', run: (editor) => editor.toggleCode() }
+	{ id: 'link', icon: LinkIcon, tag: 'A', run: () => undefined },
+	{ id: 'code', icon: Code, tag: 'CODE', run: (editor) => editor.toggleCode() }
 ]
 
 function toggle(editor: Squire, tag: string, add: 'bold' | 'italic', remove: 'removeBold' | 'removeItalic') {
@@ -97,6 +97,7 @@ export function RichTextSurface({
 	label: string
 	onChange: (html: string) => void
 }) {
+	const { t } = useTranslation('plugins', { i18n })
 	const hostRef = useRef<HTMLDivElement>(null)
 	const editorRef = useRef<Squire | null>(null)
 	const onChangeRef = useRef(onChange)
@@ -169,30 +170,34 @@ export function RichTextSurface({
 		>
 			<style>{RICH_TEXT_CSS}</style>
 			<div
-				aria-label="Định dạng"
+				aria-label={t('richText.toolbarAria')}
 				className="flex min-w-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--fb-border)] bg-[var(--fb-surface-2)] p-1.5"
 				role="toolbar"
 			>
-				{COMMANDS.map((command, index) =>
-					command === '|' ? (
-						// oxlint-disable-next-line react/no-array-index-key -- Dividers are static and positional.
-						<span aria-hidden="true" className="mx-1.5 h-[18px] w-px bg-[var(--fb-border)]" key={`divider-${index}`} />
-					) : (
+				{COMMANDS.map((command, index) => {
+					if (command === '|') {
+						return (
+							// oxlint-disable-next-line react/no-array-index-key -- Dividers are static and positional.
+							<span aria-hidden="true" className="mx-1.5 h-[18px] w-px bg-[var(--fb-border)]" key={`divider-${index}`} />
+						)
+					}
+					const labelText = t(`richText.${command.id}`)
+					return (
 						<button
-							aria-label={command.label}
+							aria-label={labelText}
 							aria-pressed={activeTags.has(command.tag)}
 							className={`${TOOL} ${activeTags.has(command.tag) ? 'bg-[var(--fb-accent-soft)] text-[var(--fb-text)]' : ''}`}
 							key={command.id}
 							// Keep the editor's selection: a toolbar click must not move focus first.
 							onMouseDown={(event) => event.preventDefault()}
 							onClick={() => run(command)}
-							title={command.label}
+							title={labelText}
 							type="button"
 						>
 							<command.icon aria-hidden="true" className="size-4" strokeWidth={2} />
 						</button>
 					)
-				)}
+				})}
 				{linkOpen ? (
 					<form
 						className="ml-2 flex min-w-0 items-center gap-1.5"
@@ -202,7 +207,7 @@ export function RichTextSurface({
 						}}
 					>
 						<input
-							aria-label="Địa chỉ liên kết"
+							aria-label={t('richText.linkUrlAria')}
 							autoFocus
 							className="h-[30px] w-[220px] min-w-0 rounded-[calc(var(--fb-radius)-2px)] border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2 text-[calc(var(--fb-font)-1px)] text-[var(--fb-text)] outline-none focus:border-[var(--fb-accent)]"
 							onChange={(event) => setLinkUrl(event.target.value)}
@@ -220,7 +225,7 @@ export function RichTextSurface({
 							onMouseDown={(event) => event.preventDefault()}
 							type="submit"
 						>
-							Thêm liên kết
+							{t('richText.addLink')}
 						</button>
 					</form>
 				) : null}

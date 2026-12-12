@@ -56,7 +56,9 @@ export default defineConfig({
 				'react',
 				'react-dom',
 				'react/jsx-runtime',
-				'react-selecto'
+				'react-selecto',
+				'i18next',
+				'react-i18next'
 			],
 			output: {
 				entryFileNames: '[name].js',

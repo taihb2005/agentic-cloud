@@ -276,13 +276,24 @@ describe('TransferManager', () => {
 		manager.enqueueUpload({ adapter, destinationPath: '/done.bin', file: fileOfSize('done.bin', 10) })
 
 		await vi.waitFor(() => expect(manager.getUpload('upload-2')?.status).toBe('uploading'))
-		expect(manager.getUpload('upload-1')?.status).toBe('failed')
+		expect(manager.getUpload('upload-1')).toBeUndefined()
 		await manager.cancelUpload('upload-2')
 		await manager.waitForIdle()
 
 		expect(upload.mock.calls.map(([path]) => path)).toEqual(['/failed.bin', '/cancelled.bin', '/done.bin'])
 		expect(manager.getUpload('upload-2')?.status).toBe('cancelled')
 		expect(manager.getUpload('upload-3')?.status).toBe('completed')
+		expect(manager.getSnapshot().uploadErrors).toEqual([
+			expect.objectContaining({
+				id: 'upload-1',
+				name: 'failed.bin',
+				path: '/failed.bin',
+				error: 'network'
+			})
+		])
+
+		manager.dismissUploadError('upload-1')
+		expect(manager.getSnapshot().uploadErrors).toEqual([])
 	})
 
 	test('applies concurrency limits when restored uploads are reattached', async () => {
@@ -388,7 +399,7 @@ describe('TransferManager', () => {
 		})
 	})
 
-	test('uses multipart capabilities and resumes from completed parts', async () => {
+	test('uses multipart capabilities and removes failed multipart uploads from the queue', async () => {
 		const uploadedParts: number[] = []
 		let failPartThree = true
 		const completeMultipartUpload = vi.fn(
@@ -400,6 +411,7 @@ describe('TransferManager', () => {
 					size: 10
 				})
 		)
+		const abortMultipartUpload = vi.fn(() => Promise.resolve())
 		const adapter: FileBrowserAdapter = {
 			list: vi.fn(),
 			createFolder: vi.fn(),
@@ -422,7 +434,7 @@ describe('TransferManager', () => {
 				return Promise.resolve({ etag: `etag-${partNumber}` })
 			}),
 			completeMultipartUpload,
-			abortMultipartUpload: vi.fn()
+			abortMultipartUpload
 		}
 		const manager = new TransferManager({
 			storage: window.localStorage,
@@ -436,14 +448,20 @@ describe('TransferManager', () => {
 		})
 		await manager.waitForIdle()
 
-		expect(manager.getUpload(id)?.status).toBe('failed')
-		expect(manager.getUpload(id)?.completedParts.map((part) => part.partNumber)).toEqual([1, 2])
+		expect(uploadedParts).toEqual([1, 2])
+		expect(manager.getUpload(id)).toBeUndefined()
+		expect(manager.getSnapshot().uploads).toEqual([])
+		expect(abortMultipartUpload).toHaveBeenCalledWith('upload-1')
+		expect(window.localStorage.getItem('rfb-transfer-test')).not.toContain(id)
 
-		await manager.resumeUpload(id)
+		const retryId = manager.enqueueUpload({
+			adapter,
+			destinationPath: '/big.bin',
+			file: fileOfSize('big.bin', 10)
+		})
 		await manager.waitForIdle()
 
-		expect(uploadedParts).toEqual([1, 2, 3])
-		expect(manager.getUpload(id)?.status).toBe('completed')
+		expect(manager.getUpload(retryId)?.status).toBe('completed')
 		expect(completeMultipartUpload).toHaveBeenCalledWith({
 			uploadId: 'upload-1',
 			parts: [

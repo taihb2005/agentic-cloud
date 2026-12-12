@@ -1,0 +1,62 @@
+{
+	"widget": {
+		"ariaLabel": "Transfers",
+		"title": "Transfers",
+		"summaryActiveAndErrors": "{{activeCount}} active, {{errorCount}} failed",
+		"summaryActive": "{{activeCount}} active",
+		"summaryErrors": "{{errorCount}} failed",
+		"collapseAria": "Collapse transfers",
+		"expandAria": "Expand transfers",
+		"closeAria": "Close transfers",
+		"closeTitle": "Close transfers",
+		"failedGroupTitle_other": "{{count}} uploads failed",
+		"clearAllErrors": "Clear all",
+		"openDownloadAria": "Open prepared download",
+		"dismissDownloadAria": "Dismiss download",
+		"largeZipWarning": "Large client zip",
+		"preparingZip": "Preparing zip",
+		"downloadFailed": "Download failed",
+		"uploadingGroup": "Uploading {{name}}",
+		"cancelGroupAria": "Cancel upload group {{name}}",
+		"uploadFailedRemoved": "Upload failed (removed from queue): {{error}}",
+		"dismissErrorAria": "Dismiss error for {{name}}",
+		"dismissErrorTitle": "Dismiss error",
+		"pauseUploadAria": "Pause upload {{name}}",
+		"pauseTitle": "Pause",
+		"resumeUploadAria": "Resume upload {{name}}",
+		"resumeTitle": "Resume",
+		"cancelUploadAria": "Cancel upload {{name}}"
+	},
+	"resumePrompt": {
+		"label": "Resume uploads",
+		"title": "Resume uploads",
+		"message_one": "Resume {{count}} upload?",
+		"message_other": "Resume {{count}} uploads?",
+		"dismiss": "Dismiss",
+		"confirm": "Resume uploads"
+	},
+	"groupSummary": {
+		"files_one": "{{completed}} of {{total}} file",
+		"files_other": "{{completed}} of {{total}} files",
+		"withFolders_one": "{{files}}, {{folders}} folder created",
+		"withFolders_other": "{{files}}, {{folders}} folders created"
+	},
+	"status": {
+		"queued": "queued",
+		"uploading": "uploading",
+		"failed": "failed",
+		"paused": "paused",
+		"completed": "completed",
+		"failedWithError": "{{status}}: {{error}}",
+		"uploadingWithSpeed": "{{status}}, {{speed}}/s"
+	},
+	"download": {
+		"readyNamedWithExpiry": "Download {{name}}, expires in {{expiresIn}}",
+		"readyNamed": "Download {{name}}",
+		"readyWithExpiry": "Download ready, expires in {{expiresIn}}",
+		"ready": "Download ready",
+		"minutes": "{{count}}m",
+		"hours": "{{count}}h",
+		"days": "{{count}}d"
+	}
+}

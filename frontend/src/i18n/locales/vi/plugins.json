@@ -1,0 +1,34 @@
+{
+	"code": {
+		"contentsAria": "Nội dung {{name}}",
+		"livePreviewAria": "Xem trước trực tiếp {{name}}",
+		"previewAlt": "Xem trước {{name}}",
+		"previewTitle": "Xem trước {{name}}",
+		"format": "Định dạng",
+		"invalidJson": "JSON không hợp lệ: {{message}}. Hãy sửa trước khi lưu."
+	},
+	"richText": {
+		"toolbarAria": "Định dạng",
+		"bold": "In đậm",
+		"italic": "In nghiêng",
+		"heading": "Tiêu đề",
+		"bullets": "Danh sách dấu đầu dòng",
+		"numbers": "Danh sách đánh số",
+		"link": "Liên kết",
+		"code": "Mã nguồn",
+		"linkUrlAria": "Địa chỉ liên kết",
+		"addLink": "Thêm liên kết"
+	},
+	"spreadsheet": {
+		"insertRowAbove": "Chèn hàng phía trên",
+		"insertRowBelow": "Chèn hàng phía dưới",
+		"deleteRow": "Xóa hàng",
+		"insertColumnLeft": "Chèn cột bên trái",
+		"insertColumnRight": "Chèn cột bên phải",
+		"deleteColumn": "Xóa cột"
+	},
+	"xlsx": {
+		"loading": "Đang tải bảng tính…",
+		"saveWarning": "Lưu sẽ chỉ giữ giá trị ô; định dạng, công thức và biểu đồ sẽ mất."
+	}
+}

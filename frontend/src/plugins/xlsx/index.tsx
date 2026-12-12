@@ -1,5 +1,6 @@
 import type { CellValue } from 'jspreadsheet-ce'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import readXlsxFile from 'read-excel-file/browser'
 import type { Sheet } from 'read-excel-file/browser'
 import writeXlsxFile from 'write-excel-file/browser'
@@ -7,6 +8,7 @@ import type { Cell } from 'write-excel-file/browser'
 import type { FileBrowserEditor, FileBrowserFileContent, FileBrowserPreviewer } from '../../components/file-plugins'
 import { getFileExtension } from '../../components/file-types'
 import type { FileNode } from '../../core/types'
+import { i18n } from '../../i18n'
 import { Spreadsheet, trimSheet } from '../spreadsheet'
 
 type SheetCell = Sheet['data'][number][number]
@@ -57,8 +59,9 @@ function Workbook({
 	item: FileNode<unknown>
 	onChange?: (next: Blob) => void
 }) {
+	const { t } = useTranslation('plugins', { i18n })
 	const loaded = useSheets(content)
-	if (!loaded) return <p className="m-0 text-[var(--fb-muted)]">Đang tải bảng tính…</p>
+	if (!loaded) return <p className="m-0 text-[var(--fb-muted)]">{t('xlsx.loading')}</p>
 	if (loaded.error) return <p className="m-0 text-[var(--fb-danger)]">{loaded.error}</p>
 
 	const save = async (edited: CellValue[][][]) => {
@@ -99,6 +102,8 @@ export const xlsxEditor: FileBrowserEditor = {
 	match: isXlsx,
 	read: 'binary',
 	maxBytes: 10 * 1024 * 1024,
-	saveWarning: 'Lưu sẽ chỉ giữ giá trị ô; định dạng, công thức và biểu đồ sẽ mất.',
+	get saveWarning() {
+		return i18n.t('plugins:xlsx.saveWarning')
+	},
 	component: ({ content, item, onChange }) => <Workbook content={content} item={item} onChange={onChange} />
 }

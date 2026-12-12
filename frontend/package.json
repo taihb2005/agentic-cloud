@@ -104,7 +104,9 @@
 	},
 	"dependencies": {
 		"fflate": "^0.8.3",
+		"i18next": "^27.2.12",
 		"lucide-react": "^1.23.0",
+		"react-i18next": "^18.0.3",
 		"react-selecto": "^1.26.3"
 	},
 	"devDependencies": {

@@ -18,6 +18,7 @@ import { Header } from '@/app/components/Header'
 import { AgentChatProvider } from '@/app/context/AgentChatContext'
 import { AuthProvider } from '@/app/context/AuthContext'
 import { NotificationProvider } from '@/app/context/NotificationContext'
+import { i18n } from '@/i18n'
 
 const MOCK_USER: UserResponse = {
 	id: 'user-123',
@@ -70,7 +71,8 @@ function renderChatShell(options?: { currentPath?: string; onStorageMutated?: ()
 }
 
 describe('AgentChatDrawer integration', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		await i18n.changeLanguage('vi')
 		localStorage.setItem('agentic_cloud_access_token', 'test-jwt-token')
 		localStorage.setItem('agentic_cloud_user', JSON.stringify(MOCK_USER))
 

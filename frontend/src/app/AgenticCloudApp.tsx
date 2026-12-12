@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { ChevronLeft, Link2, Star } from 'lucide-react'
 import { FileBrowser, FileBrowserProvider, type FileNode } from '../index'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../i18n'
+import { LocaleProvider } from '../i18n/LocaleContext'
 import { AGENTIC_FILE_BROWSER_EDITORS, AGENTIC_FILE_BROWSER_PREVIEWERS } from './fileBrowserPlugins'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { NotificationProvider, useNotification } from './context/NotificationContext'
@@ -41,7 +44,10 @@ function buildNodeUrl(nodeId: string): string {
 	return `/n/${encodeURIComponent(nodeId)}`
 }
 
+const APP_COMMON_NS = ['app', 'common'] as const
+
 const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDemo }) => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
 	const { isAuthenticated, isLoading, adapter, user, refreshQuota } = useAuth()
 	const { showToast } = useNotification()
 	const [currentTab, setCurrentTab] = useState<SidebarTab>('files')
@@ -70,6 +76,11 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 	const handleStorageMutated = useCallback(() => {
 		adapter?.clearPathCache()
 		setBrowserRefreshKey((k) => k + 1)
+		void refreshQuota()
+	}, [adapter, refreshQuota])
+
+	const handleTrashRestored = useCallback(() => {
+		adapter?.clearPathCache()
 		void refreshQuota()
 	}, [adapter, refreshQuota])
 
@@ -152,11 +163,11 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 			} catch (err: unknown) {
 				showToast({
 					type: 'error',
-					message: err instanceof Error ? err.message : 'Không thể truy cập node được yêu cầu'
+					message: err instanceof Error ? err.message : t('app:init.accessNodeError')
 				})
 			}
 		},
-		[adapter, showToast]
+		[adapter, showToast, t]
 	)
 
 	// Check if URL has ?share=token or /s/share?token=...
@@ -231,7 +242,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 			<div className="flex h-screen w-full items-center justify-center bg-[var(--fb-bg)]">
 				<div className="flex flex-col items-center gap-3 text-[var(--fb-muted)]">
 					<div className="h-8 w-8 animate-spin rounded-full border-4 border-[var(--fb-accent)] border-t-transparent" />
-					<p className="text-sm font-medium">Đang khởi tạo Agentic Cloud...</p>
+					<p className="text-sm font-medium">{t('app:init.loading')}</p>
 				</div>
 			</div>
 		)
@@ -272,7 +283,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 							{currentTab === 'shared' ? (
 								<SharedWithMeView key={browserRefreshKey} onOpenShareLink={handleOpenShareLink} />
 							) : currentTab === 'trash' ? (
-								<TrashView key={browserRefreshKey} />
+								<TrashView key={browserRefreshKey} onRestored={handleTrashRestored} />
 							) : currentTab === 'starred' ? (
 								<StarredView key={browserRefreshKey} onShare={setShareTarget} />
 							) : (
@@ -284,13 +295,13 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 												type="button"
 												onClick={handleGoBack}
 												className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--fb-text)] shadow-2xs transition-colors hover:bg-[var(--fb-surface-2)] hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
-												title="Quay lại thư mục trước đó"
+												title={t('app:files.backToPreviousFolder')}
 											>
 												<ChevronLeft size={16} />
-												<span>Quay lại</span>
+												<span>{t('common:actions.back')}</span>
 											</button>
 											<span className="truncate text-xs font-medium text-gray-500 dark:text-neutral-400">
-												Đang xem: <code className="text-gray-800 dark:text-neutral-200">{currentPath}</code>
+												{t('app:files.viewing')} <code className="text-gray-800 dark:text-neutral-200">{currentPath}</code>
 											</span>
 										</div>
 									)}
@@ -312,10 +323,14 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 												.join('\n')
 										}
 										className="flex-1 min-h-0 h-full w-full"
-										rootLabel={user?.username ? `Kho lưu trữ của ${user.username}` : 'Tệp của tôi'}
+										rootLabel={
+											user?.username
+												? t('app:files.userRootLabel', { username: user.username })
+												: t('app:files.defaultRootLabel')
+										}
 										emptyState={{
-											title: 'Thư mục này còn trống',
-											description: 'Tạo thư mục hoặc tải tệp lên để bắt đầu lưu trữ.'
+											title: t('app:files.emptyTitle'),
+											description: t('app:files.emptyDescription')
 										}}
 										previewers={AGENTIC_FILE_BROWSER_PREVIEWERS}
 										editors={AGENTIC_FILE_BROWSER_EDITORS}
@@ -339,12 +354,14 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 																	setStarUpdateTick((t) => t + 1)
 																	showToast({
 																		type: 'success',
-																		message: nextState ? `Đã gắn sao "${item.name}"` : `Đã hủy gắn sao "${item.name}"`
+																		message: nextState
+																			? t('app:files.starSuccess', { name: item.name })
+																			: t('app:files.unstarSuccess', { name: item.name })
 																	})
 																} catch (err: unknown) {
 																	showToast({
 																		type: 'error',
-																		message: err instanceof Error ? err.message : 'Không thể cập nhật sao'
+																		message: err instanceof Error ? err.message : t('app:files.starError')
 																	})
 																}
 															}
@@ -354,7 +371,7 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 																? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40'
 																: 'text-gray-400 hover:bg-gray-100 hover:text-amber-500 dark:hover:bg-neutral-800'
 														}`}
-														title={isStarred ? 'Hủy gắn sao' : 'Gắn sao mục này'}
+														title={isStarred ? t('app:files.unstarAction') : t('app:files.starAction')}
 													>
 														<Star size={14} fill={isStarred ? 'currentColor' : 'none'} />
 													</button>
@@ -372,10 +389,10 @@ const AgenticCloudInner: React.FC<{ onSwitchDemo?: () => void }> = ({ onSwitchDe
 															}
 														}}
 														className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900"
-														title="Chia sẻ tệp hoặc thư mục này"
+														title={t('app:files.shareTooltip')}
 													>
 														<span><Link2 className="size-3.5" /></span>
-														<span>Chia sẻ</span>
+														<span>{t('app:files.shareAction')}</span>
 													</button>
 												</div>
 											)
@@ -408,10 +425,12 @@ export const AgenticCloudApp: React.FC<{ onSwitchDemo?: () => void; gatewayUrl?:
 	gatewayUrl
 }) => {
 	return (
-		<NotificationProvider>
-			<AuthProvider gatewayUrl={gatewayUrl}>
-				<AgenticCloudInner onSwitchDemo={onSwitchDemo} />
-			</AuthProvider>
-		</NotificationProvider>
+		<LocaleProvider>
+			<NotificationProvider>
+				<AuthProvider gatewayUrl={gatewayUrl}>
+					<AgenticCloudInner onSwitchDemo={onSwitchDemo} />
+				</AuthProvider>
+			</NotificationProvider>
+		</LocaleProvider>
 	)
 }

@@ -3,6 +3,8 @@ import {
 	type FileBrowserAdapter,
 	type FileBrowserListOptions,
 	type FileBrowserListResult,
+	type FileBrowserMovedItemRename,
+	type FileBrowserMoveResult,
 	type FileBrowserUploadOptions,
 	type FileNode,
 	type MultipartUploadPart
@@ -15,9 +17,11 @@ import {
 	ROOT_PATH
 } from '../../core/path'
 import { ApiClient, apiClient as defaultApiClient } from './api-client'
+import { getActiveLocale, i18n, type SupportedLocale } from '../../i18n'
 import { calculateSha256 } from './hash'
 import type {
 	DownloadUrlsResponse,
+	MoveResultItem,
 	NodeResponse,
 	PagedResponse,
 	RefreshPartUrlsResponse,
@@ -64,6 +68,10 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		}
 	}
 
+	private get t() {
+		return i18n.getFixedT(this.client.getLocale(), 'adapters')
+	}
+
 	setRootNodeId(id: string): void {
 		this.rootNodeId = id
 		this.pathToId.set(ROOT_PATH, id)
@@ -91,14 +99,14 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	}> {
 		const normalizedId = String(nodeId).trim()
 		if (!normalizedId) {
-			throw new FileBrowserAdapterError('not_found', 'ID node không hợp lệ.')
+			throw new FileBrowserAdapterError('not_found', this.t('storage.invalidNodeId'))
 		}
 
 		await this.ensureRootNodeId()
 
 		const res = await this.client.get<NodeResponse>(`/api/v1/storage-service/nodes/${encodeURIComponent(normalizedId)}`)
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('not_found', res.message || `Không tìm thấy node: ${normalizedId}`)
+			throw new FileBrowserAdapterError('not_found', res.message || this.t('storage.nodeNotFound', { id: normalizedId }))
 		}
 
 		const node = res.data
@@ -143,7 +151,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 					if (!ancestorRes.success || !ancestorRes.data) {
 						throw new FileBrowserAdapterError(
 							'not_found',
-							ancestorRes.message || `Không tìm thấy thư mục cha: ${ancestorId}`
+							ancestorRes.message || this.t('storage.ancestorNotFound', { id: ancestorId })
 						)
 					}
 					return { id: ancestorId, name: ancestorRes.data.name }
@@ -275,7 +283,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		} else {
 			parentId = this.pathToId.get(normalized) ?? (await this.resolveFolderPath(normalized))
 			if (!parentId) {
-				throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục: ${normalized}`)
+				throw new FileBrowserAdapterError('not_found', this.t('storage.folderNotFound', { path: normalized }))
 			}
 		}
 
@@ -295,7 +303,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		)
 
 		if (!response.success || !response.data) {
-			throw new FileBrowserAdapterError('not_found', response.message || 'Không thể tải danh sách tệp.')
+			throw new FileBrowserAdapterError('not_found', response.message || this.t('storage.listFailed'))
 		}
 
 		const items: FileNode<Record<string, unknown>>[] = []
@@ -342,24 +350,27 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Không thể tạo thư mục mới.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.createFolderFailed'))
 		}
 
 		const node = res.data
 		const nodeId = String(node.id)
-		this.pathToId.set(normalized, nodeId)
-		this.idToPath.set(nodeId, normalized)
-		this.pathToKind.set(normalized, 'folder')
+		const actualPath = joinFileBrowserPath(parentPath, node.name)
+		this.pathToId.set(actualPath, nodeId)
+		this.idToPath.set(nodeId, actualPath)
+		this.pathToKind.set(actualPath, 'folder')
 
 		return {
 			id: nodeId,
 			name: node.name,
-			path: normalized,
+			path: actualPath,
 			kind: 'folder',
 			modifiedAt: node.updated_at || node.created_at,
 			metadata: {
 				nodeStatus: node.node_status,
-				isStarred: node.is_starred
+				isStarred: node.is_starred,
+				originalName: folderName,
+				renamed: node.name !== folderName
 			}
 		}
 	}
@@ -368,7 +379,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy phần tử để đổi tên: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.renameTargetNotFound', { path: normalized }))
 		}
 
 		const res = await this.client.patch<NodeResponse>(`/api/v1/storage-service/nodes/${nodeId}`, {
@@ -376,7 +387,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Đổi tên thất bại.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.renameFailed'))
 		}
 
 		const parentPath = getFileBrowserDirname(normalized)
@@ -405,13 +416,13 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		}
 	}
 
-	async move(from: string[], toDir: string): Promise<void> {
+	async move(from: string[], toDir: string): Promise<FileBrowserMoveResult> {
 		const targetPath = normalizeFileBrowserPath(toDir)
 		await this.ensureRootNodeId()
 
 		const targetParentId = targetPath === ROOT_PATH ? this.rootNodeId : this.pathToId.get(targetPath)
 		if (!targetParentId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy thư mục đích: ${targetPath}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.destinationNotFound', { path: targetPath }))
 		}
 
 		const nodeIds: string[] = []
@@ -422,34 +433,63 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			}
 		}
 
-		if (nodeIds.length === 0) return
+		if (nodeIds.length === 0) return { renamed: [] }
 
-		const res = await this.client.post('/api/v1/storage-service/nodes/move', {
-			src_node_ids: nodeIds,
-			dst_node_id: String(targetParentId)
-		})
+		const res = await this.client.moveNodes(nodeIds, String(targetParentId))
 
 		if (!res.success) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Di chuyển phần tử thất bại.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.moveFailed'))
 		}
 
-		// Update path cache
+		const succeededItems = res.data?.succeeded ?? []
+		const failedItems = res.data?.failed ?? []
+		if (failedItems.length > 0 && succeededItems.length === 0) {
+			throw new FileBrowserAdapterError('conflict', failedItems[0]?.message || this.t('storage.moveFailed'))
+		}
+
+		const succeededByNodeId = new Map<string, MoveResultItem>()
+		for (const item of succeededItems) {
+			if (item.node_id !== undefined && item.node_id !== null) {
+				succeededByNodeId.set(String(item.node_id), item)
+			}
+		}
+
+		const renamed: FileBrowserMovedItemRename[] = []
+
+		// Update path cache theo tên thực tế sau khi auto-rename (nếu có)
 		for (const p of from) {
 			const norm = normalizeFileBrowserPath(p)
 			const id = this.pathToId.get(norm)
-			if (id) {
-				const baseName = getFileBrowserBasename(norm)
-				const nextPath = joinFileBrowserPath(targetPath, baseName)
-				const kind = this.pathToKind.get(norm)
-				this.pathToId.delete(norm)
-				this.pathToId.set(nextPath, id)
-				this.idToPath.set(id, nextPath)
-				this.pathToKind.delete(norm)
-				if (kind) {
-					this.pathToKind.set(nextPath, kind)
-				}
+			if (!id) continue
+
+			if (succeededByNodeId.size > 0 && !succeededByNodeId.has(id)) {
+				continue
+			}
+
+			const movedInfo = succeededByNodeId.get(id)
+			const originalName = getFileBrowserBasename(norm)
+			const actualName = movedInfo?.name?.trim() || originalName
+			const nextPath = joinFileBrowserPath(targetPath, actualName)
+			const kind = this.pathToKind.get(norm)
+			this.pathToId.delete(norm)
+			this.pathToId.set(nextPath, id)
+			this.idToPath.set(id, nextPath)
+			this.pathToKind.delete(norm)
+			if (kind) {
+				this.pathToKind.set(nextPath, kind)
+			}
+
+			if (movedInfo?.renamed || actualName !== originalName) {
+				renamed.push({
+					fromPath: norm,
+					toPath: nextPath,
+					originalName: movedInfo?.original_name || originalName,
+					name: actualName
+				})
 			}
 		}
+
+		return { renamed }
 	}
 
 	async delete(paths: string[]): Promise<void> {
@@ -469,7 +509,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Xóa tệp/thư mục thất bại.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.deleteFailed'))
 		}
 
 		for (const p of paths) {
@@ -485,7 +525,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 
 	async bulkDownloadUrl(paths: string[]): Promise<{ url: string; expiresAt: string; fileName?: string }> {
 		if (!paths || paths.length === 0) {
-			throw new FileBrowserAdapterError('invalid_path', 'Danh sách đường dẫn tải xuống không được để trống.')
+			throw new FileBrowserAdapterError('invalid_path', this.t('storage.downloadPathsEmpty'))
 		}
 
 		const normalizedPaths = paths.map((p) => normalizeFileBrowserPath(p))
@@ -493,7 +533,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		for (const normalized of normalizedPaths) {
 			const nodeId = this.pathToId.get(normalized)
 			if (!nodeId) {
-				throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của phần tử: ${normalized}`)
+				throw new FileBrowserAdapterError('not_found', this.t('storage.itemIdNotFound', { path: normalized }))
 			}
 			nodeIds.push(nodeId)
 		}
@@ -516,7 +556,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy ID của tệp: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.fileIdNotFound', { path: normalized }))
 		}
 
 		const isInline = opts?.disposition === 'inline'
@@ -539,7 +579,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		)
 
 		if (!res.success || !res.data?.download_urls?.length) {
-			throw new FileBrowserAdapterError('access_denied', res.message || 'Không thể tạo URL tải xuống.')
+			throw new FileBrowserAdapterError('access_denied', res.message || this.t('storage.downloadUrlFailed'))
 		}
 
 		return res.data.download_urls[0].url
@@ -561,7 +601,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	}> {
 		const file = opts?.file
 		if (!file) {
-			throw new FileBrowserAdapterError('not_supported', 'Cần đối tượng File để khởi tạo tải lên phân mảnh.')
+			throw new FileBrowserAdapterError('not_supported', this.t('storage.multipartRequiresFile'))
 		}
 
 		let normalized = normalizeFileBrowserPath(path)
@@ -569,17 +609,13 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		await this.ensureRootNodeId()
 		const parentId = parentPath === ROOT_PATH ? this.rootNodeId : this.pathToId.get(parentPath)
 
-		if (this.pathToId.has(normalized)) {
-			if (opts?.onConflict === 'replace') {
-				await this.delete([normalized])
-			} else if (opts?.onConflict === 'keep-both') {
-				normalized = this.nextAvailableUploadPath(normalized)
-			}
+		if (this.pathToId.has(normalized) && opts?.onConflict === 'replace') {
+			await this.delete([normalized])
 		}
 
 		let fileName = getFileBrowserBasename(normalized) || file.name
 		const hash = await calculateSha256(file)
-		const res = await this.requestUploadUrl(parentId, fileName, file, hash, opts?.onConflict, normalized)
+		const res = await this.requestUploadUrl(parentId, fileName, file, hash, normalized)
 		normalized = res.normalizedPath
 		fileName = res.fileName
 
@@ -603,14 +639,16 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 					modifiedAt: new Date().toISOString(),
 					metadata: {
 						nodeStatus: 'ACTIVE',
-						instantUploaded: true
+						instantUploaded: true,
+						originalName: presigned.original_name ?? file.name,
+						renamed: Boolean(presigned.renamed ?? fileName !== file.name)
 					}
 				}
 			}
 		}
 
 		if (!presigned.is_multipart || !presigned.upload_id || !presigned.part_size) {
-			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về thông tin phiên tải lên phân mảnh.')
+			throw new FileBrowserAdapterError('conflict', this.t('storage.missingMultipartSession'))
 		}
 
 		const compositeUploadId = `${nodeId}:${presigned.upload_id}`
@@ -648,7 +686,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		signal?: AbortSignal
 		onProgress?: (loaded: number) => void
 	}): Promise<{ etag: string }> {
-		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId)
+		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId, this.client.getLocale())
 		const partUrl = await this.ensurePartUrl(args.uploadId, nodeId, minioUploadId, args.partNumber)
 
 		try {
@@ -667,7 +705,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		uploadId: string
 		parts: MultipartUploadPart[]
 	}): Promise<FileNode<Record<string, unknown>>> {
-		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId)
+		const { nodeId, minioUploadId } = parseCompositeUploadId(args.uploadId, this.client.getLocale())
 		const session = this.multipartSessions.get(args.uploadId)
 
 		const res = await this.client.post<NodeResponse>('/api/v1/storage-service/files/multipart/complete', {
@@ -680,11 +718,12 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		})
 
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('conflict', res.message || 'Không thể hoàn tất ghép mảnh tệp tin.')
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.completeMultipartFailed'))
 		}
 
 		this.multipartSessions.delete(args.uploadId)
-		const nodePath = session?.path ?? this.idToPath.get(nodeId) ?? `/${res.data.name}`
+		const basePath = session?.path ?? this.idToPath.get(nodeId) ?? `/${res.data.name}`
+		const nodePath = joinFileBrowserPath(getFileBrowserDirname(basePath), res.data.name)
 		this.pathToId.set(nodePath, String(res.data.id))
 		this.idToPath.set(String(res.data.id), nodePath)
 		this.pathToKind.set(nodePath, 'file')
@@ -706,7 +745,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 
 	async abortMultipartUpload(uploadId: string): Promise<void> {
 		if (!uploadId) return
-		const { nodeId, minioUploadId } = parseCompositeUploadId(uploadId)
+		const { nodeId, minioUploadId } = parseCompositeUploadId(uploadId, this.client.getLocale())
 		this.multipartSessions.delete(uploadId)
 		try {
 			await this.client.post('/api/v1/storage-service/files/multipart/abort', {
@@ -748,7 +787,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		)
 		const first = res.data?.parts?.find((p) => p.part_number === partNumber) ?? res.data?.parts?.[0]
 		if (!res.success || !first?.url) {
-			throw new FileBrowserAdapterError('conflict', res.message || `Không thể lấy URL cho phần ${partNumber}.`)
+			throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.partUrlFailed', { partNumber }))
 		}
 		const session = this.multipartSessions.get(compositeUploadId)
 		if (session) {
@@ -772,7 +811,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 
 			if (signal) {
 				if (signal.aborted) {
-					reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+					reject(new FileBrowserAdapterError('aborted', this.t('storage.uploadAborted')))
 					return
 				}
 				signal.addEventListener('abort', () => xhr.abort(), { once: true })
@@ -789,7 +828,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 					const rawEtag = xhr.getResponseHeader('ETag') ?? xhr.getResponseHeader('etag') ?? ''
 					const etag = cleanEtagHeader(rawEtag)
 					if (!etag) {
-						reject(new FileBrowserAdapterError('access_denied', 'MinIO không trả về header ETag cho phần tải lên.'))
+						reject(new FileBrowserAdapterError('access_denied', this.t('storage.missingEtag')))
 						return
 					}
 					resolve({ etag })
@@ -799,11 +838,11 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			}
 
 			xhr.onerror = () => {
-				reject(new FileBrowserAdapterError('access_denied', 'Lỗi mạng khi tải lên phần tệp tới MinIO.'))
+				reject(new FileBrowserAdapterError('access_denied', this.t('storage.partNetworkError')))
 			}
 
 			xhr.onabort = () => {
-				reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+				reject(new FileBrowserAdapterError('aborted', this.t('storage.uploadAborted')))
 			}
 
 			xhr.send(chunk)
@@ -818,12 +857,8 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		const parentId = parentPath === ROOT_PATH ? this.rootNodeId : this.pathToId.get(parentPath)
 
 		// Handle conflict resolution before requesting presigned upload URL
-		if (this.pathToId.has(normalized)) {
-			if (opts?.onConflict === 'replace') {
-				await this.delete([normalized])
-			} else if (opts?.onConflict === 'keep-both') {
-				normalized = this.nextAvailableUploadPath(normalized)
-			}
+		if (this.pathToId.has(normalized) && opts?.onConflict === 'replace') {
+			await this.delete([normalized])
 		}
 
 		let fileName = getFileBrowserBasename(normalized) || file.name
@@ -831,8 +866,8 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		// 1. Calculate file SHA-256 hash
 		const hash = await calculateSha256(file)
 
-		// 2. Request Presigned Upload URL (with automatic retry for keep-both if backend still reports name collision)
-		let res = await this.requestUploadUrl(parentId, fileName, file, hash, opts?.onConflict, normalized)
+		// 2. Request Presigned Upload URL (backend tự phân giải tên mới nếu trùng)
+		const res = await this.requestUploadUrl(parentId, fileName, file, hash, normalized)
 		normalized = res.normalizedPath
 		fileName = res.fileName
 
@@ -855,7 +890,9 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 				modifiedAt: new Date().toISOString(),
 				metadata: {
 					nodeStatus: 'ACTIVE',
-					instantUploaded: true
+					instantUploaded: true,
+					originalName: presigned.original_name ?? file.name,
+					renamed: Boolean(presigned.renamed ?? fileName !== file.name)
 				}
 			}
 		}
@@ -904,7 +941,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			const runWorker = async () => {
 				while (nextIndex < pendingPartNumbers.length) {
 					if (opts?.signal?.aborted) {
-						throw new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.')
+						throw new FileBrowserAdapterError('aborted', this.t('storage.uploadAborted'))
 					}
 					const partNumber = pendingPartNumbers[nextIndex]
 					nextIndex += 1
@@ -945,7 +982,7 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		}
 
 		if (!presigned.url) {
-			throw new FileBrowserAdapterError('conflict', 'Máy chủ không trả về URL tải lên.')
+			throw new FileBrowserAdapterError('conflict', this.t('storage.missingUploadUrl'))
 		}
 
 		// 5. Direct PUT upload to MinIO with progress (file < 100 MB)
@@ -973,11 +1010,11 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			}
 
 			xhr.onerror = () => {
-				reject(new FileBrowserAdapterError('access_denied', 'Lỗi mạng khi tải lên MinIO.'))
+				reject(new FileBrowserAdapterError('access_denied', this.t('storage.uploadNetworkError')))
 			}
 
 			xhr.onabort = () => {
-				reject(new FileBrowserAdapterError('aborted', 'Tải lên bị hủy.'))
+				reject(new FileBrowserAdapterError('aborted', this.t('storage.uploadAborted')))
 			}
 
 			xhr.send(file)
@@ -992,28 +1029,11 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 			mimeType: file.type || 'application/octet-stream',
 			modifiedAt: new Date().toISOString(),
 			metadata: {
-				nodeStatus: 'ACTIVE'
+				nodeStatus: 'ACTIVE',
+				originalName: presigned.original_name ?? file.name,
+				renamed: Boolean(presigned.renamed ?? fileName !== file.name)
 			}
 		}
-	}
-
-	private nextAvailableUploadPath(path: string, startIndex = 1): string {
-		const dir = getFileBrowserDirname(path)
-		const basename = getFileBrowserBasename(path)
-		const dotIndex = basename.lastIndexOf('.')
-		const hasExtension = dotIndex > 0
-		const rawStem = hasExtension ? basename.slice(0, dotIndex) : basename
-		const stem = rawStem.replace(/\s+\(\d+\)$/, '')
-		const extension = hasExtension ? basename.slice(dotIndex) : ''
-
-		for (let index = startIndex; index < Number.MAX_SAFE_INTEGER; index += 1) {
-			const candidate = joinFileBrowserPath(dir, `${stem} (${index})${extension}`)
-			if (!this.pathToId.has(candidate)) {
-				return candidate
-			}
-		}
-
-		throw new FileBrowserAdapterError('conflict', `Không thể cấp phát tên tệp duy nhất cho ${path}`)
 	}
 
 	private async requestUploadUrl(
@@ -1021,66 +1041,55 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 		initialFileName: string,
 		file: File,
 		hash: string,
-		onConflict: FileBrowserUploadOptions['onConflict'],
 		initialNormalizedPath: string
 	): Promise<{
 		presigned: UploadUrlsResponse['presigned_urls'][0]
 		fileName: string
 		normalizedPath: string
 	}> {
-		let currentPath = initialNormalizedPath
-		let currentName = initialFileName
-		const maxAttempts = onConflict === 'keep-both' ? 20 : 1
+		try {
+			const res = await this.client.post<UploadUrlsResponse>('/api/v1/storage-service/files/upload-urls', {
+				files: [
+					{
+						parent_id: parentId ? String(parentId) : null,
+						name: initialFileName,
+						size: file.size,
+						mime_type: file.type || 'application/octet-stream',
+						hash
+					}
+				]
+			})
 
-		for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-			try {
-				const res = await this.client.post<UploadUrlsResponse>('/api/v1/storage-service/files/upload-urls', {
-					files: [
-						{
-							parent_id: parentId ? String(parentId) : null,
-							name: currentName,
-							size: file.size,
-							mime_type: file.type || 'application/octet-stream',
-							hash
-						}
-					]
-				})
-
-				if (!res.success || !res.data?.presigned_urls?.length) {
-					throw new FileBrowserAdapterError('conflict', res.message || 'Không thể yêu cầu URL tải lên.')
-				}
-
-				return {
-					presigned: res.data.presigned_urls[0],
-					fileName: currentName,
-					normalizedPath: currentPath
-				}
-			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err)
-				const isNameCollision =
-					msg.includes('đã tồn tại') || msg.includes('trùng lặp') || msg.toLowerCase().includes('already exists')
-				if (onConflict === 'keep-both' && isNameCollision && attempt < maxAttempts) {
-					currentPath = this.nextAvailableUploadPath(initialNormalizedPath, attempt)
-					currentName = getFileBrowserBasename(currentPath)
-					continue
-				}
-				throw err instanceof FileBrowserAdapterError ? err : new FileBrowserAdapterError('conflict', msg)
+			if (!res.success || !res.data?.presigned_urls?.length) {
+				throw new FileBrowserAdapterError('conflict', res.message || this.t('storage.requestUploadUrlFailed'))
 			}
-		}
 
-		throw new FileBrowserAdapterError('conflict', 'Không thể yêu cầu URL tải lên do trùng tên tệp.')
+			const presigned = res.data.presigned_urls[0]
+			const resolvedName = presigned.name?.trim() || initialFileName
+			const parentDir = getFileBrowserDirname(initialNormalizedPath)
+			const resolvedPath = joinFileBrowserPath(parentDir, resolvedName)
+
+			return {
+				presigned,
+				fileName: resolvedName,
+				normalizedPath: resolvedPath
+			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err)
+			throw err instanceof FileBrowserAdapterError ? err : new FileBrowserAdapterError('conflict', msg)
+		}
 	}
 
 	async stat(path: string): Promise<FileNode<Record<string, unknown>>> {
 		const normalized = normalizeFileBrowserPath(path)
 		const nodeId = this.pathToId.get(normalized)
 		if (!nodeId) {
-			throw new FileBrowserAdapterError('not_found', `Không tìm thấy node: ${normalized}`)
+			throw new FileBrowserAdapterError('not_found', this.t('storage.nodeNotFound', { id: normalized }))
 		}
 
 		const res = await this.client.get<NodeResponse>(`/api/v1/storage-service/nodes/${nodeId}`)
 		if (!res.success || !res.data) {
-			throw new FileBrowserAdapterError('not_found', res.message || 'Không tìm thấy thông tin tệp.')
+			throw new FileBrowserAdapterError('not_found', res.message || this.t('storage.fileInfoNotFound'))
 		}
 
 		const node = res.data
@@ -1101,10 +1110,14 @@ export class AgenticCloudStorageAdapter implements FileBrowserAdapter<Record<str
 	}
 }
 
-function parseCompositeUploadId(compositeUploadId: string): { nodeId: string; minioUploadId: string } {
+function parseCompositeUploadId(
+	compositeUploadId: string,
+	locale?: SupportedLocale
+): { nodeId: string; minioUploadId: string } {
 	const sep = compositeUploadId.indexOf(':')
 	if (sep <= 0) {
-		throw new FileBrowserAdapterError('conflict', 'Mã phiên tải lên phân mảnh không hợp lệ.')
+		const t = i18n.getFixedT(locale ?? getActiveLocale(i18n), 'adapters')
+		throw new FileBrowserAdapterError('conflict', t('storage.invalidMultipartId'))
 	}
 	return {
 		nodeId: compositeUploadId.slice(0, sep),

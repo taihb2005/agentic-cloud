@@ -1,0 +1,40 @@
+{
+	"title": "React File Browser (In-memory demo)",
+	"connectButton": "Connect Agentic Cloud",
+	"modeSelectorAria": "Demo mode",
+	"loadingSamples": "Loading sample files...",
+	"rootLabel": "Files",
+	"ragRootLabel": "RAG",
+	"ragEmptyTitle": "No RAG sources",
+	"ragEmptyDescription": "Upload data sources to begin indexing.",
+	"modes": {
+		"full": {
+			"label": "Full",
+			"description": "All optional storage capabilities enabled."
+		},
+		"readonly": {
+			"label": "Read only",
+			"description": "Viewer mode with write actions disabled."
+		},
+		"minimal": {
+			"label": "Minimal",
+			"description": "Omits mutation and zip capabilities."
+		},
+		"policy": {
+			"label": "Upload policy",
+			"description": "Enforces MIME type, size, and quota checks."
+		},
+		"compact": {
+			"label": "Compact",
+			"description": "Compact display density."
+		},
+		"empty": {
+			"label": "Empty folder",
+			"description": "Custom root label and empty state."
+		},
+		"denied": {
+			"label": "Access denied",
+			"description": "Adapter access denied state."
+		}
+	}
+}

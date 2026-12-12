@@ -1,5 +1,7 @@
 import React from 'react'
 import { ChevronLeft, Folder, RefreshCw, Star, Trash2, Users, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../i18n'
 import { useAuth } from '../context/AuthContext'
 
 function formatBytes(bytes?: number | null): string {
@@ -18,6 +20,7 @@ export const Sidebar: React.FC<{
 	onClose?: () => void
 	onToggle?: () => void
 }> = ({ currentTab, onSelectTab, isOpen = true, onClose, onToggle }) => {
+	const { t } = useTranslation('app', { i18n })
 	const { user, quota, refreshQuota } = useAuth()
 
 	const currentQuotaBytes = quota?.current_quota ?? user?.storage?.storage_current_quota_bytes ?? 0
@@ -52,12 +55,12 @@ export const Sidebar: React.FC<{
 						<div>
 							<div className="mb-3 flex items-center justify-between border-b border-gray-100 pb-2.5 md:hidden dark:border-neutral-800">
 								<span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-neutral-400">
-									Menu
+									{t('sidebar.menu')}
 								</span>
 								<button
 									type="button"
 									onClick={onClose}
-									aria-label="Đóng thanh bên"
+									aria-label={t('sidebar.closeSidebar')}
 									className="rounded-lg p-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
 								>
 									<X className="size-4" />
@@ -76,7 +79,7 @@ export const Sidebar: React.FC<{
 									}`}
 								>
 									<Folder className="size-4 shrink-0" />
-									<span>Tệp của tôi</span>
+									<span>{t('sidebar.tabs.files')}</span>
 								</button>
 
 								<button
@@ -89,7 +92,7 @@ export const Sidebar: React.FC<{
 									}`}
 								>
 									<Users className="size-4 shrink-0" />
-									<span>Được chia sẻ</span>
+									<span>{t('sidebar.tabs.shared')}</span>
 								</button>
 
 								<button
@@ -102,7 +105,7 @@ export const Sidebar: React.FC<{
 									}`}
 								>
 									<Star className="size-4 shrink-0" />
-									<span>Đã gắn sao</span>
+									<span>{t('sidebar.tabs.starred')}</span>
 								</button>
 
 								<button
@@ -115,7 +118,7 @@ export const Sidebar: React.FC<{
 									}`}
 								>
 									<Trash2 className="size-4 shrink-0" />
-									<span>Thùng rác</span>
+									<span>{t('sidebar.tabs.trash')}</span>
 								</button>
 							</nav>
 						</div>
@@ -123,12 +126,12 @@ export const Sidebar: React.FC<{
 						{/* Quota Section */}
 						<div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
 							<div className="flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-neutral-300">
-								<span>Dung lượng lưu trữ</span>
+								<span>{t('sidebar.quota.title')}</span>
 								<button
 									type="button"
 									onClick={refreshQuota}
-									title="Làm mới quota"
-									aria-label="Làm mới quota"
+									title={t('sidebar.quota.refreshAria')}
+									aria-label={t('sidebar.quota.refreshAria')}
 									className="rounded p-0.5 text-gray-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"
 								>
 									<RefreshCw className="size-3.5" />
@@ -143,12 +146,12 @@ export const Sidebar: React.FC<{
 							</div>
 
 							<div className="mt-2 flex items-center justify-between text-[11px] text-gray-500 dark:text-neutral-400">
-								<span>{formatBytes(currentQuotaBytes)} đã dùng</span>
+								<span>{t('sidebar.quota.used', { amount: formatBytes(currentQuotaBytes) })}</span>
 								<span className="font-semibold">{percentage}%</span>
 							</div>
 
 							<div className="mt-1 text-[11px] text-gray-400 dark:text-neutral-500">
-								Tổng dung lượng: {formatBytes(maxQuotaBytes)}
+								{t('sidebar.quota.total', { amount: formatBytes(maxQuotaBytes) })}
 							</div>
 						</div>
 					</div>
@@ -158,9 +161,9 @@ export const Sidebar: React.FC<{
 					<button
 						type="button"
 						onClick={onToggle}
-						aria-label={isOpen ? 'Thu gọn thanh bên' : 'Mở rộng thanh bên'}
+						aria-label={isOpen ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')}
 						aria-expanded={isOpen}
-						title={isOpen ? 'Thu gọn thanh bên' : 'Mở rộng thanh bên'}
+						title={isOpen ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')}
 						className="absolute top-1/2 left-full z-50 flex h-12 w-5 -translate-y-1/2 items-center justify-center rounded-r-xl border border-l-0 border-gray-200 bg-white text-gray-500 shadow-md transition-all duration-200 hover:w-6 hover:bg-indigo-50 hover:text-indigo-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-indigo-950/70 dark:hover:text-indigo-400"
 					>
 						<ChevronLeft

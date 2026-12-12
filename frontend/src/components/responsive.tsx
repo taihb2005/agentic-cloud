@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode, RefObject, TouchEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../i18n'
 
 export function useNarrowViewport() {
 	const [narrow, setNarrow] = useState(false)
@@ -184,6 +186,7 @@ export function ResponsiveDialog({
 }
 
 export function ActionSheet({ children, label, onClose }: { children: ReactNode; label: string; onClose: () => void }) {
+	const { t } = useTranslation('common', { i18n })
 	return (
 		<ResponsiveDialog label={label} narrow onClose={onClose}>
 			<section className="w-full min-w-0 max-w-[calc(var(--fb-gap)*120)] rounded-[20px] bg-[var(--fb-surface)] px-4 pb-5 pt-2.5 shadow-[0_-8px_30px_color-mix(in_oklch,var(--fb-text)_14%,transparent)]">
@@ -191,12 +194,12 @@ export function ActionSheet({ children, label, onClose }: { children: ReactNode;
 				<header className="mb-2 flex items-center justify-between gap-[calc(var(--fb-gap)*2)] border-b border-[var(--fb-border)] pb-2">
 					<h2 className="m-0 min-w-0 truncate text-[15px] font-bold">{label}</h2>
 					<button
-						aria-label={`Đóng ${label}`}
+						aria-label={t('actions.closeWithLabel', { label })}
 						className="min-h-[calc(var(--fb-gap)*11)] shrink-0 rounded-[var(--fb-radius)] px-[calc(var(--fb-gap)*3)] font-semibold text-[color-mix(in_oklch,var(--fb-accent)_80%,var(--fb-text))] focus-visible:outline-2 focus-visible:outline-[var(--fb-accent)]"
 						onClick={onClose}
 						type="button"
 					>
-						Đóng
+						{t('actions.close')}
 					</button>
 				</header>
 				{children}

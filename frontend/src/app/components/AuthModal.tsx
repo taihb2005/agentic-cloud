@@ -1,12 +1,16 @@
 import React, { useState } from 'react'
-import { Cloud, Eye, EyeOff, Zap } from 'lucide-react'
+import { Cloud, Eye, EyeOff, Info } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../i18n'
+import { LanguageSwitcher } from '../../i18n/components/LanguageSwitcher'
 import { useAuth } from '../context/AuthContext'
 
-export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo }) => {
-	const { login, register, error } = useAuth()
-	const [mode, setMode] = useState<'login' | 'register'>('login')
+const APP_COMMON_NS = ['app', 'common'] as const
+
+export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = () => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
+	const { login, error } = useAuth()
 	const [username, setUsername] = useState('')
-	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
 	const [showPassword, setShowPassword] = useState(false)
 	const [isSubmitting, setIsSubmitting] = useState(false)
@@ -17,69 +21,36 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 		setLocalError(null)
 		setIsSubmitting(true)
 		try {
-			if (mode === 'login') {
-				await login(username, password)
-			} else {
-				await register(username, email, password)
-			}
+			await login(username, password)
 		} catch (err: unknown) {
-			setLocalError(err instanceof Error ? err.message : 'Thao tác không thành công')
+			setLocalError(err instanceof Error ? err.message : t('common:states.operationUnsuccessful'))
 		} finally {
 			setIsSubmitting(false)
 		}
 	}
 
 	return (
-		<div className="flex w-full max-w-md flex-col justify-center rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-8 shadow-sm">
+		<div className="relative flex w-full max-w-md flex-col justify-center rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-8 shadow-sm">
+			<div className="mb-2 flex justify-end">
+				<LanguageSwitcher variant="compact" />
+			</div>
 			<div className="mb-6 text-center">
 				<div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--fb-accent)] text-white">
 					<Cloud className="size-6" />
 				</div>
 				<h1 className="text-2xl font-bold tracking-tight text-[var(--fb-text)]">
-					Agentic Cloud Storage
+					{t('app:brand.storageTitle')}
 				</h1>
 				<p className="mt-1 text-sm text-[var(--fb-muted)]">
-					{mode === 'login' ? 'Đăng nhập vào tài khoản lưu trữ đám mây' : 'Tạo tài khoản lưu trữ mới'}
+					{t('app:auth.subtitle')}
 				</p>
 			</div>
 
-			<div role="tablist" aria-label="Chế độ xác thực" className="mb-6 flex rounded-xl bg-[var(--fb-surface-2)] p-1">
-				<button
-					type="button"
-					role="tab"
-					aria-selected={mode === 'login'}
-					onClick={() => {
-						setMode('login')
-						setLocalError(null)
-					}}
-					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] ${
-						mode === 'login'
-							? 'bg-[var(--fb-surface)] text-[var(--fb-accent)] shadow-2xs'
-							: 'text-[var(--fb-muted)] hover:text-[var(--fb-text)]'
-					}`}
-				>
-					Đăng nhập
-				</button>
-				<button
-					type="button"
-					role="tab"
-					aria-selected={mode === 'register'}
-					onClick={() => {
-						setMode('register')
-						setLocalError(null)
-					}}
-					className={`w-1/2 rounded-lg py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] ${
-						mode === 'register'
-							? 'bg-[var(--fb-surface)] text-[var(--fb-accent)] shadow-2xs'
-							: 'text-[var(--fb-muted)] hover:text-[var(--fb-text)]'
-					}`}
-				>
-					Đăng ký
-				</button>
-			</div>
-
 			{(localError || error) && (
-				<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+				<div
+					role="alert"
+					className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
+				>
 					{localError || error}
 				</div>
 			)}
@@ -87,7 +58,7 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 			<form onSubmit={handleSubmit} className="space-y-4">
 				<div>
 					<label htmlFor="auth-username" className="block text-xs font-semibold text-[var(--fb-text)]">
-						Tên đăng nhập
+						{t('app:auth.usernameLabel')}
 					</label>
 					<input
 						id="auth-username"
@@ -97,50 +68,32 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 						onChange={(e) => setUsername(e.target.value)}
 						required
 						className="mt-1.5 w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
-						placeholder="Tên đăng nhập"
+						placeholder={t('app:auth.usernamePlaceholder')}
 					/>
 				</div>
 
-				{mode === 'register' && (
-					<div>
-						<label htmlFor="auth-email" className="block text-xs font-semibold text-[var(--fb-text)]">
-							Email
-						</label>
-						<input
-							id="auth-email"
-							type="email"
-							autoComplete="email"
-							value={email}
-							onChange={(e) => setEmail(e.target.value)}
-							required
-							className="mt-1.5 w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
-							placeholder="Địa chỉ email"
-						/>
-					</div>
-				)}
-
 				<div>
 					<label htmlFor="auth-password" className="block text-xs font-semibold text-[var(--fb-text)]">
-						Mật khẩu
+						{t('app:auth.passwordLabel')}
 					</label>
 					<div className="relative mt-1.5">
 						<input
 							id="auth-password"
 							type={showPassword ? 'text' : 'password'}
-							autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+							autoComplete="current-password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
 							required
 							minLength={6}
 							className="w-full rounded-xl border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-3.5 py-2.5 pr-10 text-base text-[var(--fb-text)] transition-colors focus:border-[var(--fb-accent)] focus:ring-2 focus:ring-[var(--fb-accent-soft)] focus:outline-none sm:text-sm"
-							placeholder="Mật khẩu"
+							placeholder={t('app:auth.passwordPlaceholder')}
 						/>
 						<button
 							type="button"
 							onClick={() => setShowPassword(!showPassword)}
 							className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--fb-muted)] transition-colors hover:text-[var(--fb-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
-							title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-							aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+							title={showPassword ? t('app:auth.hidePassword') : t('app:auth.showPassword')}
+							aria-label={showPassword ? t('app:auth.hidePassword') : t('app:auth.showPassword')}
 						>
 							{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
 						</button>
@@ -152,9 +105,14 @@ export const AuthModal: React.FC<{ onSkipDemo?: () => void }> = ({ onSkipDemo })
 					disabled={isSubmitting}
 					className="w-full rounded-xl bg-[var(--fb-accent)] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--fb-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:opacity-50"
 				>
-					{isSubmitting ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+					{isSubmitting ? t('app:auth.submitting') : t('app:auth.submit')}
 				</button>
 			</form>
+
+			<div className="mt-6 flex items-start gap-2.5 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-2)] p-3.5 text-xs text-[var(--fb-muted)]">
+				<Info className="mt-0.5 size-4 shrink-0 text-[var(--fb-accent)]" />
+				<p>{t('app:auth.registrationDisabled')}</p>
+			</div>
 		</div>
 	)
 }

@@ -3,6 +3,7 @@ import type {
 	AgentChatResponse,
 	ApiResponse,
 	AuthResponseData,
+	BatchOperationResponse,
 	CancelAgentChatRequest,
 	CancelAgentChatResponse,
 	ConfirmActionRequest,
@@ -11,11 +12,13 @@ import type {
 	ConversationDetailDto,
 	ConversationSummaryDto,
 	DownloadedArchive,
+	MoveResultItem,
 	NodeResponse,
 	NodeShareDetailResponse,
 	PagedResponse,
 	PresignedDownloadResponse,
 	PublicShareInfoResponse,
+	RestoreResultItem,
 	SharedWithMeNodeResponse,
 	SpringPageResponse,
 	TurnUndoResponse,
@@ -25,6 +28,17 @@ import type {
 	UserResponse,
 	UserSearchResponse
 } from './types'
+
+import { i18n } from '../../i18n'
+import {
+	detectRegionLocale,
+	getClientTimeZone,
+	getStoredLocaleOverride,
+	setStoredLocaleOverride,
+	type SupportedLocale
+} from '../../i18n/locale-detection'
+
+export { detectRegionLocale, getClientTimeZone, type SupportedLocale }
 
 export class ApiRequestError extends Error {
 	readonly status: number
@@ -50,7 +64,9 @@ export function parseContentDispositionFilename(header: string | null, fallbackN
 	if (utf8Match?.[1]) {
 		const raw = utf8Match[1].trim().replace(/^["']|["']$/g, '')
 		try {
-			const decoded = decodeURIComponent(raw).replace(/[/\\]+/g, '_').trim()
+			const decoded = decodeURIComponent(raw)
+				.replace(/[/\\]+/g, '_')
+				.trim()
 			if (decoded) {
 				return decoded
 			}
@@ -61,7 +77,10 @@ export function parseContentDispositionFilename(header: string | null, fallbackN
 
 	const quotedMatch = /filename\s*=\s*"((?:\\"|[^"])*)"/i.exec(header)
 	if (quotedMatch?.[1]) {
-		const unescaped = quotedMatch[1].replace(/\\"/g, '"').replace(/[/\\]+/g, '_').trim()
+		const unescaped = quotedMatch[1]
+			.replace(/\\"/g, '"')
+			.replace(/[/\\]+/g, '_')
+			.trim()
 		if (unescaped) {
 			return unescaped
 		}
@@ -69,7 +88,11 @@ export function parseContentDispositionFilename(header: string | null, fallbackN
 
 	const plainMatch = /filename\s*=\s*([^;]+)/i.exec(header)
 	if (plainMatch?.[1]) {
-		const plain = plainMatch[1].trim().replace(/^["']|["']$/g, '').replace(/[/\\]+/g, '_').trim()
+		const plain = plainMatch[1]
+			.trim()
+			.replace(/^["']|["']$/g, '')
+			.replace(/[/\\]+/g, '_')
+			.trim()
 		if (plain) {
 			return plain
 		}
@@ -114,9 +137,7 @@ export function getEnvGatewayUrl(): string {
 	// Vite client environment (import.meta.env)
 	if (typeof import.meta !== 'undefined' && import.meta.env) {
 		const envUrl =
-			import.meta.env.VITE_API_GATEWAY_URL ||
-			import.meta.env.VITE_API_URL ||
-			import.meta.env.VITE_BACKEND_URL
+			import.meta.env.VITE_API_GATEWAY_URL || import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_URL
 		if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
 			return envUrl.trim()
 		}
@@ -124,10 +145,7 @@ export function getEnvGatewayUrl(): string {
 
 	// Node.js / process environment fallback
 	if (typeof process !== 'undefined' && process.env) {
-		const envUrl =
-			process.env.VITE_API_GATEWAY_URL ||
-			process.env.VITE_API_URL ||
-			process.env.VITE_BACKEND_URL
+		const envUrl = process.env.VITE_API_GATEWAY_URL || process.env.VITE_API_URL || process.env.VITE_BACKEND_URL
 		if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
 			return envUrl.trim()
 		}
@@ -151,6 +169,32 @@ export class ApiClient {
 
 	getBaseUrl(): string {
 		return this.baseUrl
+	}
+
+	getExplicitLocaleOverride(): SupportedLocale | null {
+		return getStoredLocaleOverride()
+	}
+
+	setLocale(locale: SupportedLocale | null): void {
+		setStoredLocaleOverride(locale)
+	}
+
+	getLocale(): SupportedLocale {
+		return this.getExplicitLocaleOverride() ?? detectRegionLocale()
+	}
+
+	private applyLocaleHeaders(headers: Headers): void {
+		if (!headers.has('Accept-Language')) {
+			headers.set('Accept-Language', this.getLocale())
+		}
+		const timeZone = getClientTimeZone()
+		if (timeZone && !headers.has('X-Timezone')) {
+			headers.set('X-Timezone', timeZone)
+		}
+		const override = this.getExplicitLocaleOverride()
+		if (override && !headers.has('X-Language')) {
+			headers.set('X-Language', override)
+		}
 	}
 
 	getAccessToken(): string | null {
@@ -225,7 +269,8 @@ export class ApiClient {
 					return refreshRes.data.access_token
 				}
 				this.clearSession()
-				const err = new ApiRequestError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401, 401)
+				const expiredMessage = i18n.getFixedT(this.getLocale(), 'adapters')('apiClient.sessionExpired')
+				const err = new ApiRequestError(expiredMessage, 401, 401)
 				this.onRefreshFailed(err)
 				throw err
 			} catch (err) {
@@ -271,6 +316,7 @@ export class ApiClient {
 
 		const url = `${this.baseUrl}${path}`
 		const headers = new Headers(options.extraHeaders || {})
+		this.applyLocaleHeaders(headers)
 		const hasBody = options.body !== undefined && options.body !== null
 		if (hasBody && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
 			headers.set('Content-Type', 'application/json')
@@ -285,11 +331,7 @@ export class ApiClient {
 
 		const response = await fetch(url, {
 			method: options.method ?? 'GET',
-			body: hasBody
-				? options.body instanceof FormData
-					? options.body
-					: JSON.stringify(options.body)
-				: undefined,
+			body: hasBody ? (options.body instanceof FormData ? options.body : JSON.stringify(options.body)) : undefined,
 			headers
 		})
 
@@ -310,10 +352,11 @@ export class ApiClient {
 			} catch {
 				// Non-json error body
 			}
-			const message =
-				errorBody?.message ||
-				errorBody?.error ||
-				`Tải xuống tệp nén thất bại (${response.status} ${response.statusText})`
+			const fallbackDownloadError = i18n.getFixedT(this.getLocale(), 'adapters')('apiClient.downloadArchiveFailed', {
+				status: response.status,
+				statusText: response.statusText
+			})
+			const message = errorBody?.message || errorBody?.error || fallbackDownloadError
 			throw new ApiRequestError(message, response.status, errorBody?.code)
 		}
 
@@ -337,6 +380,7 @@ export class ApiClient {
 		const url = `${this.baseUrl}${cleanEndpoint}`
 
 		const headers = new Headers(options.headers || {})
+		this.applyLocaleHeaders(headers)
 		if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
 			headers.set('Content-Type', 'application/json')
 		}
@@ -368,17 +412,22 @@ export class ApiClient {
 			} catch {
 				// Non-json response
 			}
-			const message =
-				errorBody?.message ||
-				errorBody?.error ||
-				`Yêu cầu thất bại với mã trạng thái ${response.status} (${response.statusText})`
+			const fallbackRequestError = i18n.getFixedT(this.getLocale(), 'adapters')('apiClient.requestFailed', {
+				status: response.status,
+				statusText: response.statusText
+			})
+			const message = errorBody?.message || errorBody?.error || fallbackRequestError
 			throw new ApiRequestError(message, response.status, errorBody?.code)
 		}
 
 		return (await response.json()) as ApiResponse<T>
 	}
 
-	async get<T>(endpoint: string, query?: Record<string, string | number | boolean | undefined>, extraHeaders?: Record<string, string>): Promise<ApiResponse<T>> {
+	async get<T>(
+		endpoint: string,
+		query?: Record<string, string | number | boolean | undefined>,
+		extraHeaders?: Record<string, string>
+	): Promise<ApiResponse<T>> {
 		let path = endpoint
 		if (query) {
 			const params = new URLSearchParams()
@@ -494,7 +543,10 @@ export class ApiClient {
 
 	// ==================== Node Sharing & Permissions APIs ====================
 
-	async configureShare(nodeId: number | string, data: ConfigureShareRequest): Promise<ApiResponse<NodeShareDetailResponse>> {
+	async configureShare(
+		nodeId: number | string,
+		data: ConfigureShareRequest
+	): Promise<ApiResponse<NodeShareDetailResponse>> {
 		return this.post<NodeShareDetailResponse>(`/api/v1/storage-service/nodes/${nodeId}/share`, data)
 	}
 
@@ -557,10 +609,7 @@ export class ApiClient {
 		return this.get<PublicShareInfoResponse>(`/api/v1/storage-service/shares/${shareToken}`)
 	}
 
-	async getPublicShareNodes(
-		shareToken: string,
-		parentId?: string
-	): Promise<ApiResponse<PagedResponse<NodeResponse>>> {
+	async getPublicShareNodes(shareToken: string, parentId?: string): Promise<ApiResponse<PagedResponse<NodeResponse>>> {
 		return this.get<PagedResponse<NodeResponse>>(
 			`/api/v1/storage-service/shares/${shareToken}/nodes`,
 			parentId ? { parent_id: parentId } : undefined
@@ -627,8 +676,11 @@ export class ApiClient {
 
 	// ==================== Storage Service: Trash, Move, Star APIs ====================
 
-	async moveNodes(srcNodeIds: string[], dstNodeId: string): Promise<ApiResponse<unknown>> {
-		return this.post('/api/v1/storage-service/nodes/move', {
+	async moveNodes(
+		srcNodeIds: string[],
+		dstNodeId: string
+	): Promise<ApiResponse<BatchOperationResponse<MoveResultItem>>> {
+		return this.post<BatchOperationResponse<MoveResultItem>>('/api/v1/storage-service/nodes/move', {
 			src_node_ids: srcNodeIds,
 			dst_node_id: dstNodeId
 		})
@@ -646,8 +698,10 @@ export class ApiClient {
 		return this.get<PagedResponse<import('./types').NodeResponse>>('/api/v1/storage-service/nodes/trash', params)
 	}
 
-	async restoreTrash(nodeIds: string[]): Promise<ApiResponse<unknown>> {
-		return this.post('/api/v1/storage-service/nodes/trash/restore', { node_ids: nodeIds })
+	async restoreTrash(nodeIds: string[]): Promise<ApiResponse<BatchOperationResponse<RestoreResultItem>>> {
+		return this.post<BatchOperationResponse<RestoreResultItem>>('/api/v1/storage-service/nodes/trash/restore', {
+			node_ids: nodeIds
+		})
 	}
 
 	async permanentDeleteTrash(nodeIds?: string[]): Promise<ApiResponse<unknown>> {
@@ -687,10 +741,7 @@ export class ApiClient {
 		return this.post<ConfirmActionResponse>('/api/v1/agent-service/agent/actions/confirm', payload)
 	}
 
-	async listConversations(
-		page = 0,
-		size = 30
-	): Promise<ApiResponse<SpringPageResponse<ConversationSummaryDto>>> {
+	async listConversations(page = 0, size = 30): Promise<ApiResponse<SpringPageResponse<ConversationSummaryDto>>> {
 		return this.get<SpringPageResponse<ConversationSummaryDto>>('/api/v1/agent-service/agent/conversations', {
 			page,
 			size
@@ -698,10 +749,7 @@ export class ApiClient {
 	}
 
 	async createConversation(title?: string): Promise<ApiResponse<ConversationSummaryDto>> {
-		return this.post<ConversationSummaryDto>(
-			'/api/v1/agent-service/agent/conversations',
-			title ? { title } : {}
-		)
+		return this.post<ConversationSummaryDto>('/api/v1/agent-service/agent/conversations', title ? { title } : {})
 	}
 
 	async getConversationDetail(conversationId: string): Promise<ApiResponse<ConversationDetailDto>> {
@@ -723,11 +771,7 @@ export class ApiClient {
 		return this.post<UndoActionResponse>(`/api/v1/agent-service/agent/actions/${auditLogId}/undo`)
 	}
 
-	async undoAgentTurn(
-		conversationId: string,
-		turnId: string,
-		rewind = true
-	): Promise<ApiResponse<TurnUndoResponse>> {
+	async undoAgentTurn(conversationId: string, turnId: string, rewind = true): Promise<ApiResponse<TurnUndoResponse>> {
 		return this.post<TurnUndoResponse>(
 			`/api/v1/agent-service/agent/conversations/${conversationId}/turns/${turnId}/undo?rewind=${rewind}`
 		)

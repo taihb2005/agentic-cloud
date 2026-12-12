@@ -1,0 +1,60 @@
+{
+	"actions": {
+		"save": "Save",
+		"saving": "Saving...",
+		"cancel": "Cancel",
+		"cancelAction": "Cancel",
+		"close": "Close",
+		"closeWithLabel": "Close {{label}}",
+		"confirm": "Confirm",
+		"confirmAction": "Confirm action",
+		"delete": "Delete",
+		"rename": "Rename",
+		"copy": "Copy",
+		"copied": "Copied",
+		"cut": "Cut",
+		"paste": "Paste here",
+		"move": "Move",
+		"download": "Download",
+		"upload": "Upload",
+		"refresh": "Refresh",
+		"retry": "Retry",
+		"back": "Back",
+		"skip": "Skip",
+		"continue": "Continue",
+		"dismiss": "Dismiss",
+		"understood": "Got it",
+		"reload": "Reload",
+		"discard": "Discard",
+		"add": "+ Add",
+		"open": "Open",
+		"preview": "Preview",
+		"edit": "Edit",
+		"search": "Search"
+	},
+	"states": {
+		"loading": "Loading...",
+		"processing": "Processing...",
+		"unknownError": "Unknown error",
+		"operationFailed": "Operation failed",
+		"operationUnsuccessful": "Operation unsuccessful"
+	},
+	"language": {
+		"label": "Language",
+		"ariaLabel": "Select display language",
+		"auto": "Auto",
+		"autoWithDetected": "Auto ({{language}})",
+		"autoDescription": "Based on timezone & browser",
+		"vi": "Tiếng Việt",
+		"en": "English",
+		"short": {
+			"vi": "VI",
+			"en": "EN"
+		}
+	},
+	"permissions": {
+		"owner": "Owner",
+		"edit": "Edit",
+		"view": "View only"
+	}
+}

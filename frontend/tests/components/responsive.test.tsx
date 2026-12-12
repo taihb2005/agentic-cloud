@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { InMemoryFileBrowserAdapter } from '@/adapters/in-memory'
 import { FileBrowser } from '@/components/file-browser'
 import { ActionSheet } from '@/components/responsive'
+import { i18n } from '@/i18n'
 import { FileBrowserProvider } from '@/transfers/file-browser-provider'
 import { TransferManager } from '@/transfers/transfer-manager'
 
 let resize: (width: number) => void
 const disconnect = vi.fn()
 
-beforeEach(() => {
+beforeEach(async () => {
+	await i18n.changeLanguage('en')
 	vi.stubGlobal(
 		'ResizeObserver',
 		class {

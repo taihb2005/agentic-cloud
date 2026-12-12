@@ -1,0 +1,238 @@
+{
+	"rootLabel": "Files",
+	"view": {
+		"ariaLabel": "View mode",
+		"list": "List view",
+		"grid": "Grid view"
+	},
+	"controls": {
+		"filterAria": "Filter files",
+		"filterAll": "All types",
+		"filterFolders": "Folders",
+		"filterFiles": "Files",
+		"sortAria": "Sort files",
+		"sortName": "Name",
+		"sortModifiedAt": "Modified",
+		"sortSize": "Size",
+		"sortDirectionAria": "Toggle sort direction",
+		"newFolder": "New folder",
+		"selectItems": "Select items",
+		"pasteHere": "Paste here",
+		"searchAria": "Search files",
+		"searchPlaceholder": "Search in this folder",
+		"uploadInputAria": "Upload files",
+		"upload": "Upload",
+		"browserOptionsAria": "Browser options",
+		"loadMore": "Load more"
+	},
+	"selection": {
+		"exitAria": "Exit selection",
+		"selectedCount": "{{count}} selected",
+		"selectAll": "Select all",
+		"selectNone": "Select none",
+		"selectAllItemsAria": "Select all items",
+		"deselectAllItemsAria": "Select none",
+		"selectItemAria": "Select {{name}}",
+		"actionsAria": "Selection actions",
+		"actionsButton": "Actions",
+		"actionsSheetLabel": "Actions",
+		"itemCount_one": "{{count}} item",
+		"itemCount_other": "{{count}} items",
+		"itemSummarySelected": " · {{count}} selected"
+	},
+	"status": {
+		"loading": "Loading...",
+		"emptyTitle": "This folder is empty",
+		"emptyDescription": "Create a folder or upload files to get started.",
+		"accessDeniedTitle": "Access denied",
+		"accessDeniedFallback": "You do not have permission to access this folder.",
+		"loadErrorTitle": "Could not load this folder",
+		"dropTitle": "Drop files to upload",
+		"dropSubtitle": "Folders keep their structure",
+		"screenReader": "{{folderName}} {{status}}. {{itemCount}} items. {{selectedCount}} selected."
+	},
+	"notices": {
+		"copiedItems_one": "Copied {{count}} item",
+		"copiedItems_other": "Copied {{count}} items",
+		"cutItems_one": "Cut {{count}} item",
+		"cutItems_other": "Cut {{count}} items",
+		"copiedSinglePath": "Copied path",
+		"copiedPaths_other": "Copied {{count}} paths",
+		"copyPathError": "Could not copy path to clipboard",
+		"pastedItems_one": "Pasted {{count}} item",
+		"pastedItems_other": "Pasted {{count}} items",
+		"uploadedRenamedSingle": "Uploaded \"{{orig}}\" as \"{{name}}\"",
+		"uploadedRenamedMulti_other": "Uploaded {{count}} files (auto-renamed due to conflict)",
+		"createdFolderRenamed": "Created folder \"{{name}}\" (auto-renamed)",
+		"movedRenamedSingle": "Moved to {{dest}} and renamed to \"{{name}}\"",
+		"movedWithSingleRename": "Moved {{count}} item(s) to {{dest}} (\"{{orig}}\" → \"{{name}}\")",
+		"movedWithMultiRename": "Moved {{count}} item(s) to {{dest}} ({{renamedCount}} auto-renamed)",
+		"movedItems_one": "Moved {{count}} item to {{dest}}",
+		"movedItems_other": "Moved {{count}} items to {{dest}}"
+	},
+	"table": {
+		"columns": {
+			"name": "Name",
+			"size": "Size",
+			"modifiedAt": "Modified",
+			"actions": "Actions"
+		},
+		"folderKind": "Folder",
+		"readOnly": "Read-only",
+		"moreActionsAria": "More actions for {{name}}",
+		"inlineRenameAria": "Rename {{name}}"
+	},
+	"contextMenu": {
+		"itemMenuAria": "Item actions",
+		"folderMenuAria": "Folder actions",
+		"open": "Open",
+		"preview": "Preview",
+		"edit": "Edit",
+		"rename": "Rename",
+		"move": "Move",
+		"copy": "Copy",
+		"cut": "Cut",
+		"copyPath": "Copy path",
+		"copyPaths": "Copy paths",
+		"download": "Download",
+		"delete": "Delete",
+		"newFolder": "New folder",
+		"upload": "Upload",
+		"paste": "Paste here"
+	},
+	"dialogs": {
+		"newFolder": {
+			"label": "New folder",
+			"title": "New folder",
+			"fieldLabel": "Folder name",
+			"submit": "Create folder"
+		},
+		"rename": {
+			"label": "Rename item",
+			"title": "Rename",
+			"fieldLabel": "New name",
+			"submit": "Rename item"
+		},
+		"delete": {
+			"label": "Delete selected items",
+			"title": "Delete selected items",
+			"body": "Selected items will be deleted from storage.",
+			"submit": "Delete selected"
+		},
+		"move": {
+			"label": "Move selected items",
+			"title": "Move selected items",
+			"body": "Choose a destination folder from the tree.",
+			"destination": "Destination: {{path}}",
+			"submit": "Move here",
+			"currentFolderLabel": "Current folder",
+			"loadingDestinations": "Loading folders...",
+			"loadDestinationsError": "Could not load folders",
+			"noDestinations": "No folders available.",
+			"destinationAria": "Destination {{path}}"
+		},
+		"conflict": {
+			"label": "File conflict",
+			"title": "File conflict",
+			"progress": "Conflict {{index}} of {{total}}",
+			"existsMessage": "{{path}} already exists in this folder.",
+			"uploadingBadge": "Uploading",
+			"applyToAll": "Apply to all conflicts",
+			"resolutions": {
+				"keepBoth": "Keep both",
+				"replace": "Replace",
+				"skip": "Skip"
+			}
+		},
+		"bulkFailure": {
+			"label": "Bulk action error",
+			"title": "Bulk action error",
+			"completed": "{{completed}} of {{total}} completed"
+		}
+	},
+	"uploadPolicy": {
+		"rejectedAria": "Upload rejected",
+		"rejectedTitle": "Upload rejected",
+		"dismissAria": "Dismiss upload rejection",
+		"maxFileSize": "File is larger than {{maxSize}}",
+		"unknownMimeType": "unknown",
+		"disallowedMimeType": "File type {{mimeType}} is not allowed",
+		"quotaExceeded": "Upload exceeds remaining quota ({{remaining}})",
+		"batchLimitExceeded": "Batch contains {{count}} files; maximum is {{max}}",
+		"noConflictResolutions": "No upload conflict resolutions are enabled",
+		"folderUploadUnsupported": "Folder uploads require folder creation support"
+	},
+	"breadcrumbs": {
+		"navAria": "Breadcrumb",
+		"parentAria": "Parent folder",
+		"collapsedAria": "Collapsed breadcrumb",
+		"hiddenTitle_one": "{{count}} hidden folder",
+		"hiddenTitle_other": "{{count}} hidden folders",
+		"hiddenMenuAria": "Hidden folders",
+		"sheetLabel": "Folder path"
+	},
+	"date": {
+		"todayAt": "Today, {{time}}",
+		"yesterday": "Yesterday"
+	},
+	"fileView": {
+		"backToFolderAria": "Back to folder",
+		"previousFileAria": "Previous file",
+		"nextFileAria": "Next file",
+		"viewModeAria": "View mode",
+		"preview": "Preview",
+		"edit": "Edit",
+		"conflictStrong": "This file changed since you opened it.",
+		"conflictBody": "Reload to get the latest version, or keep your version to overwrite it.",
+		"keepMyVersion": "Keep my version",
+		"unsavedPrompt": "Discard unsaved changes?",
+		"continueEditing": "Keep editing",
+		"loading": "Loading…",
+		"contentAria": "{{name}} contents",
+		"noPreviewTitle": "Preview unavailable",
+		"noPreviewDescription": "Download this file to view it on your device.",
+		"unsavedIndicator": " · Unsaved changes",
+		"tooLongError": "Too long — keep content under {{maxBytes}} to save.",
+		"modifiedAt": "Modified: {{date}}",
+		"openOriginal": "Open original",
+		"openOriginalAria": "Open original {{name}}",
+		"downloadAria": "Download {{name}}",
+		"openPdf": "Open {{name}}",
+		"fetchError": "Could not load file ({{status}})"
+	},
+	"fileTypes": {
+		"extensions": {
+			"pdf": "PDF document",
+			"doc": "Word document",
+			"docx": "Word document",
+			"xls": "Excel spreadsheet",
+			"xlsx": "Excel spreadsheet",
+			"ppt": "PowerPoint presentation",
+			"pptx": "PowerPoint presentation",
+			"csv": "CSV spreadsheet",
+			"tsv": "TSV spreadsheet",
+			"md": "Markdown document",
+			"markdown": "Markdown document",
+			"txt": "Plain text",
+			"json": "JSON file",
+			"html": "HTML page",
+			"htm": "HTML page",
+			"svg": "SVG image",
+			"zip": "ZIP archive"
+		},
+		"categories": {
+			"folder": "Folder",
+			"pdf": "PDF document",
+			"image": "Image",
+			"video": "Video",
+			"audio": "Audio",
+			"archive": "Archive",
+			"spreadsheet": "Spreadsheet",
+			"presentation": "Presentation",
+			"document": "Document",
+			"code": "Source code",
+			"text": "Text",
+			"other": "File"
+		}
+	}
+}

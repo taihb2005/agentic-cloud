@@ -1,9 +1,10 @@
 import { StrictMode } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import jspreadsheet from 'jspreadsheet-ce'
 import writeXlsxFile from 'write-excel-file/browser'
 import type { FileNode } from '@/core/types'
+import { i18n } from '@/i18n'
 import { codeEditor, codePreviewer, getCodeLanguage, jsonEditor, markupEditor } from '@/plugins/code'
 import { csvEditor, csvPreviewer } from '@/plugins/csv'
 import { docxPreviewer } from '@/plugins/docx'
@@ -11,6 +12,10 @@ import { htmlToMarkdown, markdownEditor, markdownPreviewer, markdownToHtml } fro
 import { xlsxEditor, xlsxPreviewer } from '@/plugins/xlsx'
 
 const node = (name: string, mimeType?: string): FileNode => ({ path: `/${name}`, name, kind: 'file', mimeType })
+
+beforeEach(async () => {
+	await i18n.changeLanguage('en')
+})
 
 describe('markdown plugin', () => {
 	test('renders Markdown and ignores raw HTML', () => {

@@ -1,368 +1,189 @@
-import React, { useEffect, useState, useCallback } from 'react'
-import { ArrowRight, Download, FileText, Folder, FolderOpen, Loader2, RefreshCw } from 'lucide-react'
-import { apiClient, triggerBlobDownload } from '../../adapters/agentic-cloud/api-client'
-import { useNotification } from '../context/NotificationContext'
-import type { DownloadUrlsResponse, SharedWithMeNodeResponse } from '../../adapters/agentic-cloud/types'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ExternalLink } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { FileBrowser } from '../../components/file-browser'
+import type { ApiClient } from '../../adapters/agentic-cloud/api-client'
+import { i18n } from '../../i18n'
+import {
+	AgenticCloudSharedAdapter,
+	type SharedItemMetadata
+} from '../../adapters/agentic-cloud/shared-adapter'
+import { getFileBrowserDirname } from '../../core/path'
+import type { FileBrowserAdapter, FileNode } from '../../core/types'
+import { useAuth } from '../context/AuthContext'
+import { AGENTIC_FILE_BROWSER_EDITORS, AGENTIC_FILE_BROWSER_PREVIEWERS } from '../fileBrowserPlugins'
 
-function formatBytes(bytes?: number | null): string {
-	if (!bytes || bytes <= 0) return '0 B'
-	const units = ['B', 'KB', 'MB', 'GB', 'TB']
-	const i = Math.floor(Math.log(bytes) / Math.log(1024))
-	return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
+export type SharedWithMeViewProps = {
+	onOpenShareLink?: (shareToken: string) => void
+	adapter?: FileBrowserAdapter<SharedItemMetadata>
+	client?: ApiClient
+	refreshToken?: number
 }
 
-export const SharedWithMeView: React.FC<{
-	onOpenShareLink?: (shareToken: string) => void
-}> = ({ onOpenShareLink }) => {
-	const { showToast } = useNotification()
-	const [items, setItems] = useState<SharedWithMeNodeResponse[]>([])
-	const [loading, setLoading] = useState(true)
-	const [error, setError] = useState<string | null>(null)
-	const [searchName, setSearchName] = useState('')
-	const [selectedIds, setSelectedIds] = useState<string[]>([])
-	const [downloadingZip, setDownloadingZip] = useState(false)
+const APP_COMMON_NS = ['app', 'common'] as const
 
-	const loadSharedNodes = useCallback(async () => {
-		setLoading(true)
-		setError(null)
-		try {
-			const res = await apiClient.getSharedWithMe({
-				name: searchName.trim() || undefined
-			})
-			if (res.success && res.data) {
-				const loaded = res.data.content || []
-				setItems(loaded)
-				const validIds = new Set(loaded.map((item) => String(item.node_id)))
-				setSelectedIds((prev) => prev.filter((id) => validIds.has(id)))
-			}
-		} catch (err: unknown) {
-			setError(err instanceof Error ? err.message : 'Không thể tải danh sách chia sẻ')
-		} finally {
-			setLoading(false)
-		}
-	}, [searchName])
+export const SharedWithMeView: React.FC<SharedWithMeViewProps> = ({
+	onOpenShareLink,
+	adapter,
+	client,
+	refreshToken
+}) => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
+	const { client: authClient, user } = useAuth()
+	const activeClient = client ?? authClient
+
+	const [currentPath, setCurrentPath] = useState<string>('/')
+	const [localRefreshToken, setLocalRefreshToken] = useState(0)
+
+	const defaultAdapter = useMemo(
+		() =>
+			new AgenticCloudSharedAdapter({
+				client: activeClient
+			}),
+		[activeClient]
+	)
+	const activeAdapter = adapter ?? defaultAdapter
+
+	const prevStateRef = useRef<{ adapter: AgenticCloudSharedAdapter; userId: string | undefined }>({
+		adapter: defaultAdapter,
+		userId: user?.id
+	})
 
 	useEffect(() => {
-		void loadSharedNodes()
-	}, [loadSharedNodes])
-
-	const toggleSelect = (nodeId: number | string) => {
-		const key = String(nodeId)
-		setSelectedIds((prev) => (prev.includes(key) ? prev.filter((id) => id !== key) : [...prev, key]))
-	}
-
-	const toggleSelectAll = () => {
-		if (items.length === 0) return
-		const allSelected = items.every((item) => selectedIds.includes(String(item.node_id)))
-		if (allSelected) {
-			setSelectedIds([])
-		} else {
-			setSelectedIds(items.map((item) => String(item.node_id)))
+		const prev = prevStateRef.current
+		if (prev.adapter === defaultAdapter && prev.userId === user?.id) {
+			return
 		}
-	}
+		prevStateRef.current = { adapter: defaultAdapter, userId: user?.id }
+		defaultAdapter.clearPathCache()
+		setCurrentPath('/')
+		setLocalRefreshToken((token) => token + 1)
+	}, [defaultAdapter, user?.id])
 
-	const handleDownloadFile = async (node: SharedWithMeNodeResponse) => {
-		try {
-			showToast({
-				type: 'info',
-				message: `Bắt đầu tải về "${node.name}"...`
-			})
-			const res = await apiClient.post<DownloadUrlsResponse>(
-				'/api/v1/storage-service/files/download-urls',
-				{ files: [{ node_id: String(node.node_id) }] },
-				{
-					'Content-Disposition': 'attachment',
-					'X-Download': 'true'
+	const handleGoBack = useCallback(() => {
+		setCurrentPath((prev) => getFileBrowserDirname(prev))
+	}, [])
+
+	const currentDirCanEdit = useMemo(() => {
+		if (currentPath === '/') return false
+		if (activeAdapter instanceof AgenticCloudSharedAdapter) {
+			return activeAdapter.getDirectoryPermission(currentPath) === 'EDIT'
+		}
+		return false
+	}, [activeAdapter, currentPath])
+
+	const isItemReadOnly = useCallback(
+		(item: FileNode<SharedItemMetadata>) => {
+			if (item.metadata?.permission !== 'EDIT') return true
+			// API sửa nội dung tệp chia sẻ yêu cầu shareToken của thư mục cha
+			return currentPath === '/' && item.kind === 'file'
+		},
+		[currentPath]
+	)
+
+	const emptyState =
+		currentPath === '/'
+			? {
+					title: t('app:sharedWithMe.emptyRootTitle'),
+					description: t('app:sharedWithMe.emptyRootDescription')
 				}
-			)
-			if (res.success && res.data?.download_urls?.length) {
-				const downloadUrl = res.data.download_urls[0].url
-				const a = document.createElement('a')
-				a.href = downloadUrl
-				a.download = node.name
-				a.target = '_blank'
-				document.body.appendChild(a)
-				a.click()
-				a.remove()
-				showToast({
-					type: 'success',
-					message: `Tải xuống hoàn tất: ${node.name}`
-				})
-			}
-		} catch (err: unknown) {
-			showToast({
-				type: 'error',
-				message: err instanceof Error ? err.message : 'Tải xuống thất bại'
-			})
-		}
-	}
-
-	const handleDownloadFolder = async (node: SharedWithMeNodeResponse) => {
-		if (downloadingZip) return
-		setDownloadingZip(true)
-		try {
-			showToast({
-				type: 'info',
-				message: `Đang nén và tải thư mục "${node.name}"...`
-			})
-			const archive = await apiClient.downloadFolderZip(node.node_id)
-			triggerBlobDownload(archive.blob, archive.fileName)
-			showToast({
-				type: 'success',
-				message: `Tải xuống hoàn tất: ${archive.fileName}`
-			})
-		} catch (err: unknown) {
-			showToast({
-				type: 'error',
-				message: err instanceof Error ? err.message : 'Tải thư mục thất bại'
-			})
-		} finally {
-			setDownloadingZip(false)
-		}
-	}
-
-	const handleDownloadSelected = async () => {
-		if (selectedIds.length === 0 || downloadingZip) return
-		setDownloadingZip(true)
-		try {
-			showToast({
-				type: 'info',
-				message: `Đang đóng gói ${selectedIds.length} mục thành tệp ZIP...`
-			})
-			const archive = await apiClient.downloadNodesZip(selectedIds)
-			triggerBlobDownload(archive.blob, archive.fileName)
-			showToast({
-				type: 'success',
-				message: `Tải xuống hoàn tất: ${archive.fileName}`
-			})
-			setSelectedIds([])
-		} catch (err: unknown) {
-			showToast({
-				type: 'error',
-				message: err instanceof Error ? err.message : 'Tải nhiều tệp thất bại'
-			})
-		} finally {
-			setDownloadingZip(false)
-		}
-	}
+			: {
+					title: t('app:sharedWithMe.emptyFolderTitle'),
+					description: currentDirCanEdit
+						? t('app:sharedWithMe.emptyFolderEditDescription')
+						: t('app:sharedWithMe.emptyFolderViewDescription')
+				}
 
 	return (
-		<div className="flex h-full w-full flex-col overflow-hidden bg-white p-6 dark:bg-neutral-900">
-			{/* Top bar */}
-			<div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-				<div>
-					<h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
-						Được chia sẻ với tôi
-					</h2>
-					<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
-						Các tệp và thư mục người khác đã chia sẻ cho bạn
-					</p>
-				</div>
-
-				<div className="flex flex-wrap items-center gap-2">
-					{selectedIds.length > 0 && (
-						<>
-							<button
-								type="button"
-								onClick={() => setSelectedIds([])}
-								className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-							>
-								Bỏ chọn ({selectedIds.length})
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									void handleDownloadSelected()
-								}}
-								disabled={downloadingZip}
-								className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-							>
-								<Download className="size-3.5" />
-								<span>{downloadingZip ? 'Đang tải...' : `Tải đã chọn (${selectedIds.length}) (.zip)`}</span>
-							</button>
-						</>
-					)}
-					{items.length > 0 && (
-						<button
-							type="button"
-							onClick={toggleSelectAll}
-							className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-						>
-							{items.every((item) => selectedIds.includes(String(item.node_id)))
-								? 'Bỏ chọn tất cả'
-								: 'Chọn tất cả'}
-						</button>
-					)}
-					<input
-						type="text"
-						placeholder="Tìm kiếm tệp được chia sẻ..."
-						value={searchName}
-						onChange={(e) => setSearchName(e.target.value)}
-						className="rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-					/>
+		<div className="flex h-full w-full flex-col min-h-0">
+			{currentPath !== '/' && (
+				<div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-2)] px-3 py-1.5">
 					<button
 						type="button"
-						disabled={loading}
-						onClick={() => {
-							void loadSharedNodes()
-						}}
-						className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fb-text)] transition-colors hover:bg-[var(--fb-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:opacity-60"
+						onClick={handleGoBack}
+						className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--fb-text)] transition-colors hover:bg-[var(--fb-surface-2)] hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
+						title={t('app:sharedWithMe.backTitle')}
 					>
-						<RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-						<span>Làm mới</span>
+						<ChevronLeft size={16} />
+						<span>{t('common:actions.back')}</span>
 					</button>
-				</div>
-			</div>
-
-			{error && (
-				<div role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-					{error}
+					<span className="truncate text-xs font-medium text-[var(--fb-muted)]">
+						{t('app:files.viewing')} <code className="text-[var(--fb-text)]">{currentPath}</code>
+					</span>
 				</div>
 			)}
 
-			{loading && items.length > 0 && (
-				<div role="status" aria-live="polite" className="mb-3 flex items-center gap-2 text-xs font-medium text-[var(--fb-muted)]">
-					<Loader2 className="size-3.5 animate-spin text-[var(--fb-accent)]" />
-					<span>Đang cập nhật danh sách được chia sẻ...</span>
-				</div>
-			)}
+			<FileBrowser
+				adapter={activeAdapter}
+				path={currentPath}
+				onPathChange={setCurrentPath}
+				refreshToken={(refreshToken ?? 0) + localRefreshToken}
+				allowUpload={currentDirCanEdit}
+				allowCreateFolder={currentDirCanEdit}
+				allowDelete={false}
+				isItemReadOnly={isItemReadOnly}
+				getCopyPathText={(items) =>
+					items
+						.map((item) => {
+							if (item.metadata?.sharedUrl) return item.metadata.sharedUrl
+							if (item.metadata?.shareToken && typeof window !== 'undefined') {
+								return `${window.location.origin}/?share=${encodeURIComponent(item.metadata.shareToken)}`
+							}
+							return item.path
+						})
+						.join('\n')
+				}
+				className="flex-1 min-h-0 h-full w-full"
+				rootLabel={t('app:sharedWithMe.rootLabel')}
+				emptyState={emptyState}
+				previewers={AGENTIC_FILE_BROWSER_PREVIEWERS}
+				editors={AGENTIC_FILE_BROWSER_EDITORS}
+				initialView="list"
+				density="comfortable"
+				renderItemMeta={(item) => {
+					const isEditable = item.metadata?.permission === 'EDIT'
+					const ownerUsername = item.metadata?.ownerUsername
+					const shareToken = item.metadata?.shareToken
 
-			{/* List */}
-			<div className="flex-1 min-h-0 overflow-y-auto">
-				{loading && items.length === 0 ? (
-					<div role="status" aria-live="polite" className="flex h-48 items-center justify-center gap-2 text-xs text-[var(--fb-muted)]">
-						<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
-						<span>Đang tải danh sách được chia sẻ...</span>
-					</div>
-				) : items.length === 0 ? (
-					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 text-center dark:border-neutral-800">
-						<FolderOpen className="size-10 text-gray-400 dark:text-neutral-500" />
-						<p className="mt-2 text-sm font-semibold text-gray-700 dark:text-neutral-300">
-							Chưa có tệp nào được chia sẻ với bạn
-						</p>
-						<p className="text-xs text-gray-400">
-							Tài liệu người khác chia sẻ cho bạn sẽ hiện ở đây.
-						</p>
-					</div>
-				) : (
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{items.map((item) => {
-							const isSelected = selectedIds.includes(String(item.node_id))
-							return (
-								<div
-									key={item.node_id}
-									className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md dark:bg-neutral-800/60 ${
-										isSelected
-											? 'border-indigo-500 ring-1 ring-indigo-500 dark:border-indigo-400'
-											: 'border-gray-200 dark:border-neutral-800'
-									}`}
+					return (
+						<div className="inline-flex items-center gap-1.5">
+							{currentPath === '/' && ownerUsername && (
+								<span className="hidden text-[11px] text-[var(--fb-muted)] sm:inline">
+									{t('app:sharedWithMe.fromOwner', { owner: ownerUsername })}
+								</span>
+							)}
+
+							<span
+								className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+									isEditable
+										? 'bg-[var(--fb-warn-soft)] text-[var(--fb-warn)]'
+										: 'bg-[var(--fb-accent-soft)] text-[var(--fb-accent)]'
+								}`}
+								title={isEditable ? t('app:sharedWithMe.canEditTooltip') : t('app:sharedWithMe.canViewTooltip')}
+							>
+								{isEditable ? t('common:permissions.edit') : t('common:permissions.view')}
+							</span>
+
+							{shareToken && onOpenShareLink && currentPath === '/' && (
+								<button
+									type="button"
+									onClick={(e) => {
+										e.stopPropagation()
+										onOpenShareLink(shareToken)
+									}}
+									onDoubleClick={(e) => e.stopPropagation()}
+									title={t('app:sharedWithMe.openShareLinkTitle')}
+									aria-label={t('app:sharedWithMe.openShareLinkAria', { name: item.name })}
+									className="inline-flex items-center gap-1 rounded-md border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fb-text)] transition-colors hover:border-[var(--fb-accent)] hover:bg-[var(--fb-accent-soft)] hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
 								>
-									<div>
-										<div className="flex items-start justify-between gap-2">
-											<div className="flex items-center gap-2.5">
-												<input
-													type="checkbox"
-													checked={isSelected}
-													onChange={() => toggleSelect(item.node_id)}
-													aria-label={`Chọn ${item.name}`}
-													className="size-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-												/>
-												{item.is_folder ? (
-													<Folder className="size-6 shrink-0 text-amber-500" />
-												) : (
-													<FileText className="size-6 shrink-0 text-indigo-500" />
-												)}
-												<div>
-													<h4 className="text-sm font-semibold text-gray-900 line-clamp-1 dark:text-white" title={item.name}>
-														{item.name}
-													</h4>
-													<div className="text-[11px] text-gray-400">
-														{item.is_folder ? 'Thư mục' : formatBytes(item.size_bytes)}
-													</div>
-												</div>
-											</div>
-											<span
-												className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-													item.permission === 'EDIT'
-														? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-														: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-												}`}
-											>
-												{item.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}
-											</span>
-										</div>
-
-										<div className="mt-4 border-t border-gray-100 pt-3 text-[11px] text-gray-500 dark:border-neutral-700 dark:text-neutral-400 space-y-1">
-											<div>
-												Người chia sẻ:{' '}
-												<strong className="text-gray-800 dark:text-neutral-200">
-													{item.owner?.username || 'Chủ sở hữu'}
-												</strong>
-											</div>
-											{item.shared_at && (
-												<div>
-													Ngày chia sẻ: {new Date(item.shared_at).toLocaleDateString('vi-VN')}
-												</div>
-											)}
-										</div>
-									</div>
-
-									<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-neutral-700">
-										{item.is_folder ? (
-											<div className="flex flex-wrap items-center gap-2">
-												{item.share_token && onOpenShareLink && (
-													<button
-														type="button"
-														onClick={() => onOpenShareLink(item.share_token!)}
-														className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
-													>
-														<span>Mở thư mục</span>
-														<ArrowRight className="size-3.5" />
-													</button>
-												)}
-												<button
-													type="button"
-													onClick={() => {
-														void handleDownloadFolder(item)
-													}}
-													disabled={downloadingZip}
-													className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-												>
-													<Download className="size-3.5" />
-													<span>Tải thư mục (.zip)</span>
-												</button>
-											</div>
-										) : (
-											<div className="flex flex-wrap items-center gap-2">
-												{item.share_token && onOpenShareLink && (
-													<button
-														type="button"
-														onClick={() => onOpenShareLink(item.share_token!)}
-														className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
-													>
-														<span>Mở liên kết</span>
-														<ArrowRight className="size-3.5" />
-													</button>
-												)}
-												<button
-													type="button"
-													onClick={() => {
-														void handleDownloadFile(item)
-													}}
-													className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-												>
-													<span>Tải xuống</span>
-													<Download className="size-3.5" />
-												</button>
-											</div>
-										)}
-									</div>
-								</div>
-							)
-						})}
-					</div>
-				)}
-			</div>
+									<ExternalLink className="size-3" />
+									<span>{t('app:sharedWithMe.openShareLink')}</span>
+								</button>
+							)}
+						</div>
+					)
+				}}
+			/>
 		</div>
 	)
 }

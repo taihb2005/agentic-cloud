@@ -76,6 +76,7 @@ export {
 	type TransferManagerOptions,
 	type TransferSnapshot,
 	type TransferStatus,
+	type UploadErrorNotice,
 	type UploadTransfer,
 	type UploadTransferGroup
 } from './transfers/transfer-manager'
@@ -93,3 +94,13 @@ export {
 	type UserResponse,
 	type UserStorageResponse
 } from './adapters/agentic-cloud'
+export {
+	LOCALE_STORAGE_KEY,
+	SUPPORTED_LOCALES,
+	detectRegionLocale,
+	i18n,
+	type LocalePreference,
+	type SupportedLocale
+} from './i18n'
+export { LocaleProvider, useLocale, useOptionalLocale, type LocaleContextType } from './i18n/LocaleContext'
+export { LanguageSwitcher } from './i18n/components/LanguageSwitcher'

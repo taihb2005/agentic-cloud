@@ -56,9 +56,18 @@ type InternalBulkDownloadJob = BulkDownloadJob & {
 	adapter?: FileBrowserAdapter
 }
 
+export type UploadErrorNotice = {
+	id: string
+	name: string
+	path: string
+	error: string
+	occurredAt: string
+}
+
 export type TransferSnapshot = {
 	uploads: UploadTransfer[]
 	downloads: BulkDownloadJob[]
+	uploadErrors: UploadErrorNotice[]
 }
 
 export type EnqueueUploadInput = {
@@ -135,6 +144,7 @@ const DOWNLOAD_RETENTION_MS = 24 * 60 * 60 * 1000
 export class TransferManager {
 	private readonly uploads = new Map<string, UploadTransfer>()
 	private readonly downloads = new Map<string, InternalBulkDownloadJob>()
+	private readonly uploadErrors = new Map<string, UploadErrorNotice>()
 	private readonly uploadSpeedSamples = new Map<string, UploadSpeedSample>()
 	private readonly subscribers = new Set<() => void>()
 	private readonly activeTasks = new Set<Promise<void>>()
@@ -172,7 +182,8 @@ export class TransferManager {
 			uploads: Array.from(this.uploads.values()).map(cloneUpload),
 			downloads: Array.from(this.downloads.values()).map((download) => ({
 				...cloneDownload(download)
-			}))
+			})),
+			uploadErrors: Array.from(this.uploadErrors.values()).map((notice) => ({ ...notice }))
 		}
 		return this.snapshotCache
 	}
@@ -200,6 +211,23 @@ export class TransferManager {
 			upload.updatedAt = this.timestamp()
 		}
 		this.persistAndNotify()
+	}
+
+	dismissUploadError(id: string): void {
+		if (!this.uploadErrors.delete(id)) {
+			return
+		}
+		this.snapshotCache = undefined
+		this.notify()
+	}
+
+	clearUploadErrors(): void {
+		if (this.uploadErrors.size === 0) {
+			return
+		}
+		this.uploadErrors.clear()
+		this.snapshotCache = undefined
+		this.notify()
 	}
 
 	dismissDownload(id: string): void {
@@ -469,6 +497,12 @@ export class TransferManager {
 			upload.status = 'completed'
 			upload.loadedBytes = upload.totalBytes
 			upload.result = result
+			if (result.name) {
+				upload.name = result.name
+			}
+			if (result.path) {
+				upload.path = result.path
+			}
 			this.uploadSpeedSamples.delete(upload.id)
 			upload.updatedAt = this.timestamp()
 			this.persistAndNotify()
@@ -478,11 +512,19 @@ export class TransferManager {
 				this.persistAndNotify()
 				return
 			}
-			upload.status = 'failed'
-			upload.error = toErrorMessage(caught)
+			this.uploads.delete(upload.id)
 			this.uploadSpeedSamples.delete(upload.id)
-			upload.updatedAt = this.timestamp()
+			this.uploadErrors.set(upload.id, {
+				id: upload.id,
+				name: upload.name,
+				path: upload.path,
+				error: toErrorMessage(caught),
+				occurredAt: this.timestamp()
+			})
 			this.persistAndNotify()
+			if (upload.uploadId && upload.adapter?.abortMultipartUpload) {
+				void upload.adapter.abortMultipartUpload(upload.uploadId).catch(() => undefined)
+			}
 		}
 	}
 
@@ -652,6 +694,10 @@ export class TransferManager {
 	private persistAndNotify(): void {
 		this.snapshotCache = undefined
 		this.persist()
+		this.notify()
+	}
+
+	private notify(): void {
 		for (const subscriber of this.subscribers) {
 			subscriber()
 		}

@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { Check, FileText, Folder, Link2, Loader2, Lock, Users, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { apiClient } from '../../adapters/agentic-cloud/api-client'
+import { getActiveLocale, i18n } from '../../i18n'
+import { formatDateTime } from '../../i18n/format'
 import { useNotification } from '../context/NotificationContext'
 import type {
 	ConfigureShareRequest,
@@ -15,7 +18,11 @@ type ShareModalProps = {
 	onClose: () => void
 }
 
+const APP_COMMON_NS = ['app', 'common'] as const
+
 export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFolder, onClose }) => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
+	const locale = getActiveLocale(i18n)
 	const { showToast, confirm } = useNotification()
 	const [activeTab, setActiveTab] = useState<'USER_GROUP' | 'PUBLIC_LINK'>('PUBLIC_LINK')
 	const [loading, setLoading] = useState(true)
@@ -156,11 +163,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			const res = await apiClient.configureShare(nodeId, req)
 			if (res.success && res.data) {
 				setShareDetail(res.data)
-				setSuccessMsg('Đã tạo liên kết chia sẻ công khai')
-				showToast({ type: 'success', message: 'Đã tạo liên kết chia sẻ công khai' })
+				const msg = t('app:shareModal.publicLinkCreated')
+				setSuccessMsg(msg)
+				showToast({ type: 'success', message: msg })
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Thiết lập liên kết thất bại'
+			const msg = err instanceof Error ? err.message : t('app:shareModal.publicLinkFailed')
 			setError(msg)
 			showToast({ type: 'error', message: msg })
 		} finally {
@@ -171,7 +179,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 	// Save User Group Share
 	const handleSaveUserGroup = async () => {
 		if (selectedUsers.length === 0) {
-			const msg = 'Chọn ít nhất một người dùng để chia sẻ'
+			const msg = t('app:shareModal.selectAtLeastOneUser')
 			setError(msg)
 			showToast({ type: 'warning', message: msg })
 			return
@@ -189,12 +197,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			const res = await apiClient.configureShare(nodeId, req)
 			if (res.success && res.data) {
 				setShareDetail(res.data)
-				const msg = `Đã chia sẻ cho ${selectedUsers.length} người dùng`
+				const msg = t('app:shareModal.sharedWithUsersSuccess', { count: selectedUsers.length })
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Chia sẻ thất bại'
+			const msg = err instanceof Error ? err.message : t('app:shareModal.shareFailed')
 			setError(msg)
 			showToast({ type: 'error', message: msg })
 		} finally {
@@ -207,11 +215,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		if (shareDetail?.is_inherited && shareDetail.inherited_from_node_id) {
 			const parentName = shareDetail.inherited_from_node_name || `#${shareDetail.inherited_from_node_id}`
 			const ok = await confirm({
-				title: 'Hủy chia sẻ từ thư mục mẹ',
-				message: `Thư mục "${nodeName}" đang kế thừa quyền chia sẻ từ "${parentName}". Hủy ở đây sẽ tắt luôn chia sẻ của "${parentName}" và mọi mục con bên trong.`,
+				title: t('app:shareModal.revokeInheritedTitle'),
+				message: t('app:shareModal.revokeInheritedMessage', { name: nodeName, parentName }),
 				type: 'danger',
-				confirmText: 'Xác nhận hủy',
-				cancelText: 'Giữ lại'
+				confirmText: t('app:shareModal.revokeInheritedConfirm'),
+				cancelText: t('app:shareModal.revokeInheritedKeep')
 			})
 			if (!ok) return
 
@@ -221,11 +229,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 				await apiClient.revokeShare(shareDetail.inherited_from_node_id)
 				setShareDetail(null)
 				setSelectedUsers([])
-				const msg = `Đã hủy chia sẻ tại thư mục mẹ "${parentName}".`
+				const msg = t('app:shareModal.revokedParentSuccess', { parentName })
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Thao tác thất bại'
+				const msg = err instanceof Error ? err.message : t('common:states.operationFailed')
 				setError(msg)
 				showToast({ type: 'error', message: msg })
 			} finally {
@@ -235,13 +243,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		}
 
 		if (!shareDetail?.is_inherited && shareDetail?.has_parent_share) {
-			const parentName = shareDetail.parent_share_node_name || 'thư mục cha'
+			const parentName = shareDetail.parent_share_node_name || t('app:shareModal.parentFolderFallback')
 			const ok = await confirm({
-				title: 'Dùng lại quyền kế thừa',
-				message: `Xóa cấu hình chia sẻ riêng của "${nodeName}" để kế thừa lại quyền từ "${parentName}"?`,
+				title: t('app:shareModal.resetInheritedTitle'),
+				message: t('app:shareModal.resetInheritedMessage', { name: nodeName, parentName }),
 				type: 'warning',
-				confirmText: 'Xác nhận',
-				cancelText: 'Hủy'
+				confirmText: t('common:actions.confirm'),
+				cancelText: t('common:actions.cancel')
 			})
 			if (!ok) return
 
@@ -250,11 +258,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			try {
 				await apiClient.revokeShare(nodeId)
 				await loadShareDetail()
-				const msg = `Đã đặt lại "${nodeName}" theo quyền kế thừa từ "${parentName}".`
+				const msg = t('app:shareModal.resetInheritedSuccess', { name: nodeName, parentName })
 				setSuccessMsg(msg)
 				showToast({ type: 'success', message: msg })
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Thao tác thất bại'
+				const msg = err instanceof Error ? err.message : t('common:states.operationFailed')
 				setError(msg)
 				showToast({ type: 'error', message: msg })
 			} finally {
@@ -264,13 +272,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		}
 
 		const ok = await confirm({
-			title: 'Hủy chia sẻ',
+			title: t('app:shareModal.revokeTitle'),
 			message: isFolder
-				? 'Hủy chia sẻ thư mục này? Các mục con bên trong cũng sẽ mất quyền truy cập.'
-				: 'Hủy chia sẻ tệp này?',
+				? t('app:shareModal.revokeFolderMessage')
+				: t('app:shareModal.revokeFileMessage'),
 			type: 'danger',
-			confirmText: 'Xác nhận hủy',
-			cancelText: 'Giữ lại'
+			confirmText: t('app:shareModal.revokeInheritedConfirm'),
+			cancelText: t('app:shareModal.revokeInheritedKeep')
 		})
 		if (!ok) return
 
@@ -280,10 +288,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 			await apiClient.revokeShare(nodeId)
 			setShareDetail(null)
 			setSelectedUsers([])
-			setSuccessMsg('Đã hủy chia sẻ. Mục này đã chuyển về chế độ riêng tư.')
-			showToast({ type: 'success', message: 'Đã hủy chia sẻ' })
+			setSuccessMsg(t('app:shareModal.revokedPrivateNotice'))
+			showToast({ type: 'success', message: t('app:shareModal.revokedSuccess') })
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Hủy chia sẻ thất bại'
+			const msg = err instanceof Error ? err.message : t('app:shareModal.revokeFailed')
 			setError(msg)
 			showToast({ type: 'error', message: msg })
 		} finally {
@@ -301,7 +309,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 		if (url) {
 			void navigator.clipboard.writeText(url)
 			setCopied(true)
-			showToast({ type: 'success', message: 'Đã sao chép liên kết' })
+			showToast({ type: 'success', message: t('app:shareModal.copiedLinkToast') })
 			setTimeout(() => setCopied(false), 2000)
 		}
 	}
@@ -319,17 +327,20 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 						)}
 						<div>
 							<h3 className="text-base font-bold text-gray-900 dark:text-white">
-								Chia sẻ: {nodeName}
+								{t('app:shareModal.title', { name: nodeName })}
 							</h3>
 							<p className="text-xs text-gray-500 dark:text-neutral-400">
-								{isFolder ? 'Thư mục' : 'Tệp tin'} • ID: {nodeId}
+								{t('app:shareModal.nodeMeta', {
+									type: isFolder ? t('app:shareModal.folderType') : t('app:shareModal.fileType'),
+									id: nodeId
+								})}
 							</p>
 						</div>
 					</div>
 					<button
 						type="button"
 						onClick={onClose}
-						aria-label="Đóng"
+						aria-label={t('common:actions.close')}
 						className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-neutral-800 dark:hover:text-white"
 					>
 						<X className="size-4" />
@@ -352,7 +363,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 						}`}
 					>
 						<Link2 className="size-3.5" />
-						<span>Liên kết công khai</span>
+						<span>{t('app:shareModal.tabs.publicLink')}</span>
 					</button>
 					<button
 						type="button"
@@ -368,7 +379,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 						}`}
 					>
 						<Users className="size-3.5" />
-						<span>Gán người dùng</span>
+						<span>{t('app:shareModal.tabs.userGroup')}</span>
 					</button>
 				</div>
 
@@ -386,19 +397,19 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 					)}
 
 					{loading ? (
-						<div className="py-8 text-center text-xs text-gray-400">Đang tải cấu hình chia sẻ...</div>
+						<div className="py-8 text-center text-xs text-gray-400">{t('app:shareModal.loading')}</div>
 					) : (
 						<>
 							{shareDetail?.is_inherited && (
 								<div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
-									Đang kế thừa quyền chia sẻ từ thư mục{' '}
+									{t('app:shareModal.inheritedNotice')}{' '}
 									<strong>{shareDetail.inherited_from_node_name || `#${shareDetail.inherited_from_node_id}`}</strong>.
-									{' '}Liên kết dưới đây trỏ trực tiếp tới mục này; lưu cấu hình mới sẽ tạo quyền ghi đè riêng.
+									{' '}{t('app:shareModal.inheritedNoticeSuffix')}
 								</div>
 							)}
 							{!shareDetail?.is_inherited && shareDetail?.has_parent_share && (
 								<div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-									Đang dùng cấu hình chia sẻ riêng (ghi đè thư mục{' '}
+									{t('app:shareModal.overrideNotice')}{' '}
 									<strong>{shareDetail.parent_share_node_name || `#${shareDetail.parent_share_node_id}`}</strong>).
 								</div>
 							)}
@@ -408,7 +419,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 							{shareDetail?.share_mode === 'PUBLIC_LINK' && shareDetail.share_token ? (
 								<div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-950 dark:bg-indigo-950/20">
 									<label htmlFor="share-public-url" className="block text-xs font-semibold text-indigo-900 dark:text-indigo-300">
-										Đường dẫn chia sẻ công khai
+										{t('app:shareModal.publicUrlLabel')}
 									</label>
 									<div className="mt-1.5 flex items-center gap-2">
 										<input
@@ -426,32 +437,39 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 											{copied ? (
 												<span className="inline-flex items-center gap-1">
 													<Check className="size-3.5" />
-													<span>Đã chép</span>
+													<span>{t('common:actions.copied')}</span>
 												</span>
 											) : (
-												'Sao chép'
+												t('common:actions.copy')
 											)}
 										</button>
 									</div>
 									<div className="mt-2 flex flex-wrap gap-2 text-[11px] text-gray-500 dark:text-neutral-400">
-										<span>Quyền: <strong>{shareDetail.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}</strong></span>
+										<span>
+											{t('app:shareModal.permissionSummary')}{' '}
+											<strong>
+												{shareDetail.permission === 'EDIT'
+													? t('common:permissions.edit')
+													: t('common:permissions.view')}
+											</strong>
+										</span>
 										{shareDetail.is_inherited && (
-											<span>• Kế thừa quyền (trỏ trực tiếp mục này)</span>
+											<span>{t('app:shareModal.inheritedBadge')}</span>
 										)}
 										{shareDetail.expires_at && (
-											<span>• Hết hạn: {new Date(shareDetail.expires_at).toLocaleString('vi-VN')}</span>
+											<span>{t('app:shareModal.expiresAt', { date: formatDateTime(shareDetail.expires_at, locale) })}</span>
 										)}
 									</div>
 								</div>
 							) : (
 								<p className="text-xs text-gray-500 dark:text-neutral-400">
-									Ai có liên kết cũng truy cập được mục này theo quyền bên dưới.
+									{t('app:shareModal.publicHint')}
 								</p>
 							)}
 
 							<div>
 								<label htmlFor="share-public-permission" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Quyền của người có liên kết
+									{t('app:shareModal.publicPermissionLabel')}
 								</label>
 								<select
 									id="share-public-permission"
@@ -459,8 +477,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 									onChange={(e) => setPublicPermission(e.target.value as 'VIEW' | 'EDIT')}
 									className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
 								>
-									<option value="VIEW">Chỉ xem (Xem và tải xuống)</option>
-									<option value="EDIT">Chỉnh sửa (Xem, tải, tạo thư mục, tải lên)</option>
+									<option value="VIEW">{t('app:shareModal.permissionViewOption')}</option>
+									<option value="EDIT">{t('app:shareModal.permissionEditOption')}</option>
 								</select>
 							</div>
 
@@ -468,7 +486,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 							<div className="grid grid-cols-2 gap-3">
 								<div>
 									<label htmlFor="share-expires-at" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-										Thời hạn liên kết
+										{t('app:shareModal.expiresAtLabel')}
 									</label>
 									<input
 										id="share-expires-at"
@@ -480,13 +498,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 								</div>
 								<div>
 									<label htmlFor="share-max-access" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-										Giới hạn số lượt xem/tải
+										{t('app:shareModal.maxAccessLabel')}
 									</label>
 									<input
 										id="share-max-access"
 										type="number"
 										min={1}
-										placeholder="Không giới hạn"
+										placeholder={t('app:shareModal.unlimitedPlaceholder')}
 										value={maxAccessCount ?? ''}
 										onChange={(e) => setMaxAccessCount(e.target.value ? Number(e.target.value) : undefined)}
 										className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
@@ -496,7 +514,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							{isFolder && !shareDetail?.is_inherited && !shareDetail?.has_parent_share && (
 								<p className="text-[11px] text-gray-500 dark:text-neutral-400">
-									Thiết lập trên thư mục sẽ áp dụng cho mọi mục con và ghi đè cấu hình riêng bên trong.
+									{t('app:shareModal.folderCascadeHint')}
 								</p>
 							)}
 
@@ -507,12 +525,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 								className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 disabled:opacity-50"
 							>
 								{saving
-									? 'Đang lưu...'
+									? t('common:actions.saving')
 									: shareDetail?.is_inherited
-										? 'Ghi đè bằng liên kết công khai riêng'
+										? t('app:shareModal.overridePublicButton')
 										: shareDetail?.share_mode === 'PUBLIC_LINK'
-											? 'Cập nhật liên kết'
-											: 'Tạo liên kết chia sẻ'}
+											? t('app:shareModal.updateLinkButton')
+											: t('app:shareModal.createLinkButton')}
 							</button>
 						</div>
 					) : (
@@ -521,7 +539,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 							{shareDetail?.share_mode === 'USER_GROUP' && shareDetail.share_token && (
 								<div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-950 dark:bg-indigo-950/20">
 									<label htmlFor="share-group-url" className="block text-xs font-semibold text-indigo-900 dark:text-indigo-300">
-										Đường dẫn chia sẻ (Chỉ người dùng được gán quyền mới truy cập được)
+										{t('app:shareModal.groupUrlLabel')}
 									</label>
 									<div className="mt-1.5 flex items-center gap-2">
 										<input
@@ -539,21 +557,26 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 											{copied ? (
 												<span className="inline-flex items-center gap-1">
 													<Check className="size-3.5" />
-													<span>Đã chép</span>
+													<span>{t('common:actions.copied')}</span>
 												</span>
 											) : (
-												'Sao chép'
+												t('common:actions.copy')
 											)}
 										</button>
 									</div>
 									<div className="mt-2 flex flex-wrap gap-2 text-[11px] text-gray-500 dark:text-neutral-400">
 										<span>
-											Quyền: <strong>{shareDetail.permission === 'EDIT' ? 'Chỉnh sửa' : 'Chỉ xem'}</strong>
+											{t('app:shareModal.permissionSummary')}{' '}
+											<strong>
+												{shareDetail.permission === 'EDIT'
+													? t('common:permissions.edit')
+													: t('common:permissions.view')}
+											</strong>
 										</span>
-										<span>• {(shareDetail.users || []).length} người dùng được phép</span>
-										<span>• Yêu cầu đăng nhập</span>
+										<span>{t('app:shareModal.allowedUsersCount', { count: (shareDetail.users || []).length })}</span>
+										<span>{t('app:shareModal.loginRequiredBadge')}</span>
 										{shareDetail.is_inherited && (
-											<span>• Kế thừa quyền (trỏ trực tiếp mục này)</span>
+											<span>{t('app:shareModal.inheritedBadge')}</span>
 										)}
 									</div>
 								</div>
@@ -561,7 +584,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							<div>
 								<label htmlFor="share-user-search" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Tìm kiếm người dùng theo tên hoặc email
+									{t('app:shareModal.searchUserLabel')}
 								</label>
 								<div className="relative mt-1.5">
 									<input
@@ -569,7 +592,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 										type="text"
 										value={userSearchQuery}
 										onChange={(e) => setUserSearchQuery(e.target.value)}
-										placeholder="Gõ tên hoặc email người dùng..."
+										placeholder={t('app:shareModal.searchUserPlaceholder')}
 										className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
 									/>
 									{isSearching && (
@@ -591,7 +614,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 													<div className="font-semibold text-gray-900 dark:text-white">{u.username}</div>
 													<div className="text-[11px] text-gray-500 dark:text-neutral-400">{u.email}</div>
 												</div>
-												<span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">+ Thêm</span>
+												<span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">{t('common:actions.add')}</span>
 											</button>
 										))}
 									</div>
@@ -600,7 +623,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							<div>
 								<label htmlFor="share-user-permission" className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Quyền của nhóm người dùng
+									{t('app:shareModal.groupPermissionLabel')}
 								</label>
 								<select
 									id="share-user-permission"
@@ -608,19 +631,19 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 									onChange={(e) => setUserPermission(e.target.value as 'VIEW' | 'EDIT')}
 									className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
 								>
-									<option value="VIEW">Chỉ xem (Xem và tải xuống)</option>
-									<option value="EDIT">Chỉnh sửa (Xem, tải, tạo thư mục, thêm tệp)</option>
+									<option value="VIEW">{t('app:shareModal.permissionViewOption')}</option>
+									<option value="EDIT">{t('app:shareModal.permissionUserEditOption')}</option>
 								</select>
 							</div>
 
 							{/* Selected users list */}
 							<div>
 								<label className="block text-xs font-semibold text-gray-700 dark:text-neutral-300">
-									Danh sách người dùng được gán quyền ({selectedUsers.length})
+									{t('app:shareModal.selectedUsersLabel', { count: selectedUsers.length })}
 								</label>
 								{selectedUsers.length === 0 ? (
 									<div className="mt-1 rounded-xl border border-dashed border-gray-200 p-4 text-center text-xs text-gray-400 dark:border-neutral-800">
-										Chưa có người dùng nào được chọn.
+										{t('app:shareModal.noUsersSelected')}
 									</div>
 								) : (
 									<div className="mt-1.5 max-h-36 overflow-y-auto space-y-1.5">
@@ -643,7 +666,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 													onClick={() => handleRemoveUser(u.id)}
 													className="text-xs text-rose-500 hover:text-rose-700"
 												>
-													Xóa
+													{t('common:actions.delete')}
 												</button>
 											</div>
 										))}
@@ -653,7 +676,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 
 							{isFolder && !shareDetail?.is_inherited && !shareDetail?.has_parent_share && (
 								<p className="text-[11px] text-gray-500 dark:text-neutral-400">
-									Thiết lập trên thư mục sẽ áp dụng cho mọi mục con và ghi đè cấu hình riêng bên trong.
+									{t('app:shareModal.folderCascadeHint')}
 								</p>
 							)}
 
@@ -664,10 +687,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 								className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 disabled:opacity-50"
 							>
 								{saving
-									? 'Đang lưu...'
+									? t('common:actions.saving')
 									: shareDetail?.is_inherited
-										? 'Ghi đè quyền người dùng riêng'
-										: 'Lưu quyền chia sẻ người dùng'}
+										? t('app:shareModal.overrideUserButton')
+										: t('app:shareModal.saveUserButton')}
 							</button>
 						</div>
 					)}
@@ -687,19 +710,21 @@ export const ShareModal: React.FC<ShareModalProps> = ({ nodeId, nodeName, isFold
 							<Lock className="size-3.5" />
 							<span>
 								{!shareDetail.is_inherited && shareDetail.has_parent_share
-									? `Dùng lại quyền từ ${shareDetail.parent_share_node_name || 'thư mục cha'}`
-									: 'Hủy chia sẻ (Về riêng tư)'}
+									? t('app:shareModal.reuseParentButton', {
+											parentName: shareDetail.parent_share_node_name || t('app:shareModal.parentFolderFallback')
+										})
+									: t('app:shareModal.revokeToPrivateButton')}
 							</span>
 						</button>
 					) : (
-						<span className="text-[11px] text-gray-400">Mục đang ở chế độ Riêng tư</span>
+						<span className="text-[11px] text-gray-400">{t('app:shareModal.privateStatus')}</span>
 					)}
 					<button
 						type="button"
 						onClick={onClose}
 						className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
 					>
-						Đóng
+						{t('common:actions.close')}
 					</button>
 				</div>
 			</div>

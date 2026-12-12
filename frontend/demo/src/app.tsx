@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cloud } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import {
 	FileBrowser,
 	FileBrowserAdapterError,
 	FileBrowserProvider,
+	LanguageSwitcher,
+	LocaleProvider,
 	defaultFileBrowserEditors,
-	defaultFileBrowserPreviewers
+	defaultFileBrowserPreviewers,
+	i18n
 } from '@harryy/react-file-browser'
 import type { FileBrowserAdapter, FileBrowserProps, FileNode } from '@harryy/react-file-browser'
 import { InMemoryFileBrowserAdapter } from '@harryy/react-file-browser/adapters/in-memory'
@@ -22,49 +26,9 @@ import pageHtml from './samples/page.html?raw'
 import photoUrl from './samples/photo.jpg?url'
 import toneUrl from './samples/tone.ogg?url'
 
-type DemoMode = {
-	id: 'full' | 'readonly' | 'minimal' | 'policy' | 'compact' | 'empty' | 'denied'
-	label: string
-	description: string
-}
+type DemoModeId = 'full' | 'readonly' | 'minimal' | 'policy' | 'compact' | 'empty' | 'denied'
 
-const DEMO_MODES: DemoMode[] = [
-	{
-		id: 'full',
-		label: 'Đầy đủ',
-		description: 'Bật đủ tính năng bộ nhớ tùy chọn.'
-	},
-	{
-		id: 'readonly',
-		label: 'Chỉ xem',
-		description: 'Chế độ người xem, tắt các quyền chỉnh sửa.'
-	},
-	{
-		id: 'minimal',
-		label: 'Tối giản',
-		description: 'Bỏ qua thao tác sửa đổi và nén zip.'
-	},
-	{
-		id: 'policy',
-		label: 'Chính sách tải lên',
-		description: 'Bật kiểm tra định dạng MIME, kích thước và hạn mức.'
-	},
-	{
-		id: 'compact',
-		label: 'Thu gọn',
-		description: 'Thu gọn mật độ hiển thị.'
-	},
-	{
-		id: 'empty',
-		label: 'Thư mục trống',
-		description: 'Nhãn gốc tùy chỉnh và trạng thái trống.'
-	},
-	{
-		id: 'denied',
-		label: 'Từ chối',
-		description: 'Trạng thái từ chối truy cập từ adapter.'
-	}
-]
+const DEMO_MODE_IDS: DemoModeId[] = ['full', 'readonly', 'minimal', 'policy', 'compact', 'empty', 'denied']
 
 const demoFile = (name: string, contents: string, type: string) => new File([contents], name, { type })
 
@@ -108,7 +72,6 @@ export function App() {
 	const emptyAdapter = useMemo(() => new InMemoryFileBrowserAdapter(), [])
 	const deniedAdapter = useMemo(() => createAccessDeniedAdapter(), [])
 	const seededRef = useRef(false)
-	const [mode, setMode] = useState<DemoMode['id']>('full')
 	const [ready, setReady] = useState(false)
 
 	useEffect(() => {
@@ -129,7 +92,47 @@ export function App() {
 		return <AgenticCloudApp onSwitchDemo={() => setView('demo')} />
 	}
 
-	const activeMode = DEMO_MODES.find((item) => item.id === mode) ?? DEMO_MODES[0]
+	return (
+		<LocaleProvider>
+			<DemoWorkspace
+				deniedAdapter={deniedAdapter}
+				emptyAdapter={emptyAdapter}
+				fullAdapter={fullAdapter}
+				minimalAdapter={minimalAdapter}
+				onSwitchAgentic={() => setView('agentic')}
+				ready={ready}
+			/>
+		</LocaleProvider>
+	)
+}
+
+function DemoWorkspace({
+	deniedAdapter,
+	emptyAdapter,
+	fullAdapter,
+	minimalAdapter,
+	onSwitchAgentic,
+	ready
+}: {
+	deniedAdapter: FileBrowserAdapter
+	emptyAdapter: FileBrowserAdapter
+	fullAdapter: FileBrowserAdapter
+	minimalAdapter: FileBrowserAdapter
+	onSwitchAgentic: () => void
+	ready: boolean
+}) {
+	const { t } = useTranslation('demo', { i18n })
+	const [mode, setMode] = useState<DemoModeId>('full')
+	const demoModes = useMemo(
+		() =>
+			DEMO_MODE_IDS.map((id) => ({
+				id,
+				label: t(`modes.${id}.label`),
+				description: t(`modes.${id}.description`)
+			})),
+		[t]
+	)
+	const activeMode = demoModes.find((item) => item.id === mode) ?? demoModes[0]
 	const adapter =
 		mode === 'minimal'
 			? minimalAdapter
@@ -157,31 +160,32 @@ export function App() {
 				<FileBrowserProvider>
 					<section className="flex flex-wrap items-center gap-2 rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)] p-2">
 						<div className="mr-auto w-full min-w-0 px-1 lg:w-auto">
-							<h1 className="m-0 text-[14px] font-semibold">Trình duyệt tệp React (Thử nghiệm bộ nhớ)</h1>
+							<h1 className="m-0 text-[14px] font-semibold">{t('title')}</h1>
 							<p className="m-0 mt-0.5 text-[12px] text-[var(--fb-muted)]">{activeMode.description}</p>
 						</div>
+						<LanguageSwitcher variant="compact" />
 						<button
 							type="button"
-							onClick={() => setView('agentic')}
+							onClick={onSwitchAgentic}
 							className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
 						>
 							<Cloud className="size-3.5" />
-							<span>Kết nối Agentic Cloud</span>
+							<span>{t('connectButton')}</span>
 						</button>
 						<select
-							aria-label="Chế độ thử nghiệm"
+							aria-label={t('modeSelectorAria')}
 							className="min-h-[calc(var(--fb-gap)*11)] w-full min-w-0 rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)] px-[calc(var(--fb-gap)*2)] text-[16px] sm:hidden"
-							onChange={(event) => setMode(event.target.value as DemoMode['id'])}
+							onChange={(event) => setMode(event.target.value as DemoModeId)}
 							value={mode}
 						>
-							{DEMO_MODES.map((item) => (
+							{demoModes.map((item) => (
 								<option key={item.id} value={item.id}>
 									{item.label}
 								</option>
 							))}
 						</select>
 						<div className="hidden min-w-0 flex-wrap gap-[calc(var(--fb-gap)*2)] sm:flex">
-							{DEMO_MODES.map((item) => (
+							{demoModes.map((item) => (
 								<button
 									aria-pressed={mode === item.id}
 									className={`min-h-[calc(var(--fb-gap)*11)] shrink-0 whitespace-nowrap rounded-[calc(var(--fb-radius)-3px)] border px-2.5 text-[12px] font-medium outline-none transition focus:ring-2 focus:ring-[var(--fb-accent-soft)] sm:min-h-8 [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)] ${
@@ -210,21 +214,21 @@ export function App() {
 							emptyState={
 								mode === 'empty'
 									? {
-											description: <span>Tải lên nguồn dữ liệu để bắt đầu lập chỉ mục.</span>,
-											title: <strong>Không có nguồn dữ liệu RAG</strong>
+											description: <span>{t('ragEmptyDescription')}</span>,
+											title: <strong>{t('ragEmptyTitle')}</strong>
 										}
 									: undefined
 							}
 							key={mode}
 							readOnly={mode === 'readonly'}
-							rootLabel={mode === 'empty' ? 'RAG' : 'Tệp tin'}
+							rootLabel={mode === 'empty' ? t('ragRootLabel') : t('rootLabel')}
 							uploadConflictResolutions={mode === 'policy' ? ['keep-both', 'skip'] : undefined}
 							uploadPolicy={uploadPolicy}
 							warnZipSizeBytes={64}
 						/>
 					) : (
 						<div className="grid min-h-[min(520px,100svh)] place-items-center rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)] text-[12px] text-[var(--fb-muted)]">
-							Đang tải tệp mẫu...
+							{t('loadingSamples')}
 						</div>
 					)}
 				</FileBrowserProvider>

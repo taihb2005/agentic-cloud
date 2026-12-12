@@ -1,0 +1,60 @@
+{
+	"actions": {
+		"save": "Lưu",
+		"saving": "Đang lưu...",
+		"cancel": "Hủy",
+		"cancelAction": "Hủy bỏ",
+		"close": "Đóng",
+		"closeWithLabel": "Đóng {{label}}",
+		"confirm": "Xác nhận",
+		"confirmAction": "Xác nhận hành động",
+		"delete": "Xóa",
+		"rename": "Đổi tên",
+		"copy": "Sao chép",
+		"copied": "Đã chép",
+		"cut": "Cắt",
+		"paste": "Dán vào đây",
+		"move": "Di chuyển",
+		"download": "Tải xuống",
+		"upload": "Tải lên",
+		"refresh": "Làm mới",
+		"retry": "Thử lại",
+		"back": "Quay lại",
+		"skip": "Bỏ qua",
+		"continue": "Tiếp tục",
+		"dismiss": "Bỏ qua",
+		"understood": "Đã hiểu",
+		"reload": "Tải lại",
+		"discard": "Hủy bỏ",
+		"add": "+ Thêm",
+		"open": "Mở",
+		"preview": "Xem trước",
+		"edit": "Chỉnh sửa",
+		"search": "Tìm kiếm"
+	},
+	"states": {
+		"loading": "Đang tải...",
+		"processing": "Đang xử lý...",
+		"unknownError": "Lỗi không xác định",
+		"operationFailed": "Thao tác thất bại",
+		"operationUnsuccessful": "Thao tác không thành công"
+	},
+	"language": {
+		"label": "Ngôn ngữ",
+		"ariaLabel": "Chọn ngôn ngữ hiển thị",
+		"auto": "Tự động",
+		"autoWithDetected": "Tự động ({{language}})",
+		"autoDescription": "Theo múi giờ và trình duyệt",
+		"vi": "Tiếng Việt",
+		"en": "English",
+		"short": {
+			"vi": "VI",
+			"en": "EN"
+		}
+	},
+	"permissions": {
+		"owner": "Chủ sở hữu",
+		"edit": "Chỉnh sửa",
+		"view": "Chỉ xem"
+	}
+}

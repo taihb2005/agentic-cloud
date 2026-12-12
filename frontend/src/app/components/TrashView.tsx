@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { AlertTriangle, FileText, Folder, Loader2, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { apiClient } from '../../adapters/agentic-cloud/api-client'
+import { getActiveLocale, i18n } from '../../i18n'
+import { formatDateTime } from '../../i18n/format'
 import { useAuth } from '../context/AuthContext'
 import { useNotification } from '../context/NotificationContext'
 import type { NodeResponse } from '../../adapters/agentic-cloud/types'
@@ -12,7 +15,11 @@ function formatBytes(bytes?: number | null): string {
 	return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
 }
 
-export const TrashView: React.FC = () => {
+const APP_COMMON_NS = ['app', 'common'] as const
+
+export const TrashView: React.FC<{ onRestored?: () => void }> = ({ onRestored }) => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
+	const locale = getActiveLocale(i18n)
 	const { refreshQuota } = useAuth()
 	const { showToast, confirm } = useNotification()
 	const [items, setItems] = useState<NodeResponse[]>([])
@@ -43,10 +50,10 @@ export const TrashView: React.FC = () => {
 			if (res.success && res.data) {
 				setItems(res.data.content || [])
 			} else {
-				throw new Error(res.message || 'Không thể tải danh sách thùng rác')
+				throw new Error(res.message || i18n.t('app:trash.loadError'))
 			}
 		} catch (err: unknown) {
-			setError(err instanceof Error ? err.message : 'Lỗi tải thùng rác')
+			setError(err instanceof Error ? err.message : i18n.t('app:trash.loadErrorFallback'))
 		} finally {
 			setLoading(false)
 		}
@@ -78,6 +85,7 @@ export const TrashView: React.FC = () => {
 	// Khôi phục (Restore)
 	const handleRestore = async (nodeIds: string[]) => {
 		if (nodeIds.length === 0) return
+		const originalNameById = new Map(items.map((item) => [String(item.id), item.name]))
 		setActionLoading(true)
 		try {
 			const res = await apiClient.restoreTrash(nodeIds)
@@ -85,17 +93,92 @@ export const TrashView: React.FC = () => {
 				setSelectedIds(new Set())
 				await loadTrash()
 				await refreshQuota()
+				onRestored?.()
+
+				const succeeded = res.data?.succeeded ?? []
+				const failed = res.data?.failed ?? []
+				const renamedItems = succeeded.filter((item) => {
+					const orig = item.original_name ?? originalNameById.get(String(item.id))
+					return Boolean(item.renamed || (orig && item.name !== orig))
+				})
+
+				if (succeeded.length === 0 && failed.length > 0) {
+					showToast({
+						type: 'error',
+						message: failed[0]?.message || t('app:trash.restoreFailed')
+					})
+					return
+				}
+
+				if (succeeded.length === 1 && failed.length === 0) {
+					const item = succeeded[0]
+					const orig = item.original_name ?? originalNameById.get(String(item.id))
+					const isRenamed = Boolean(item.renamed || (orig && item.name !== orig))
+					showToast({
+						type: 'success',
+						message:
+							isRenamed && orig
+								? t('app:trash.restoredRenamedSingle', { orig, name: item.name })
+								: t('app:trash.restoredSingle', { name: item.name })
+					})
+					return
+				}
+
+				if (failed.length > 0) {
+					const renameNote =
+						renamedItems.length > 0 ? t('app:trash.restoredPartialRenameNote', { count: renamedItems.length }) : ''
+					showToast({
+						type: 'info',
+						message: t('app:trash.restoredPartial', {
+							succeeded: succeeded.length,
+							renameNote,
+							failed: failed.length
+						})
+					})
+					return
+				}
+
+				if (renamedItems.length === 1) {
+					const renamedItem = renamedItems[0]
+					const orig = renamedItem.original_name ?? originalNameById.get(String(renamedItem.id))
+					showToast({
+						type: 'success',
+						message: orig
+							? t('app:trash.restoredBatchWithSingleRenameOrig', {
+									count: succeeded.length,
+									orig,
+									name: renamedItem.name
+								})
+							: t('app:trash.restoredBatchWithSingleRename', {
+									count: succeeded.length,
+									name: renamedItem.name
+								})
+					})
+					return
+				}
+
+				if (renamedItems.length > 1) {
+					showToast({
+						type: 'success',
+						message: t('app:trash.restoredBatchWithMultiRename', {
+							count: succeeded.length,
+							renamedCount: renamedItems.length
+						})
+					})
+					return
+				}
+
 				showToast({
 					type: 'success',
-					message: `Đã khôi phục ${nodeIds.length} mục`
+					message: t('app:trash.restoredBatch', { count: succeeded.length || nodeIds.length })
 				})
 			} else {
-				throw new Error(res.message || 'Khôi phục thất bại')
+				throw new Error(res.message || t('app:trash.restoreFailed'))
 			}
 		} catch (err: unknown) {
 			showToast({
 				type: 'error',
-				message: err instanceof Error ? err.message : 'Khôi phục thất bại'
+				message: err instanceof Error ? err.message : t('app:trash.restoreFailed')
 			})
 		} finally {
 			setActionLoading(false)
@@ -108,13 +191,13 @@ export const TrashView: React.FC = () => {
 		if (targetIds.length === 0) return
 
 		const confirmed = await confirm({
-			title: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
+			title: isAll ? t('app:trash.confirmEmptyTitle') : t('app:trash.confirmDeleteTitle'),
 			message: isAll
-				? 'Dọn sạch thùng rác? Toàn bộ tệp sẽ bị xóa vĩnh viễn và không thể khôi phục.'
-				: `Xóa vĩnh viễn ${targetIds.length} mục đã chọn? Thao tác này không thể hoàn tác.`,
+				? t('app:trash.confirmEmptyMessage')
+				: t('app:trash.confirmDeleteMessage', { count: targetIds.length }),
 			type: 'danger',
-			confirmText: isAll ? 'Dọn sạch thùng rác' : 'Xóa vĩnh viễn',
-			cancelText: 'Hủy'
+			confirmText: isAll ? t('app:trash.confirmEmptyTitle') : t('app:trash.confirmDeleteTitle'),
+			cancelText: t('common:actions.cancel')
 		})
 		if (!confirmed) return
 
@@ -147,7 +230,9 @@ export const TrashView: React.FC = () => {
 							await refreshQuota()
 							showToast({
 								type: 'success',
-								message: isAll ? 'Đã dọn sạch thùng rác' : `Đã xóa vĩnh viễn ${targetIds.length} mục`
+								message: isAll
+									? t('app:trash.emptySuccess')
+									: t('app:trash.permanentDeleteSuccess', { count: targetIds.length })
 							})
 							return
 						}
@@ -164,7 +249,7 @@ export const TrashView: React.FC = () => {
 						await refreshQuota()
 						showToast({
 							type: 'info',
-							message: 'Yêu cầu xóa đang được xử lý, vui lòng làm mới sau ít giây.'
+							message: t('app:trash.permanentDeleteProcessing')
 						})
 					} catch {
 						if (!isMountedRef.current) return
@@ -183,13 +268,13 @@ export const TrashView: React.FC = () => {
 					void pollUntilDeleted(1)
 				}, pollIntervalMs)
 			} else {
-				throw new Error(res.message || 'Xóa vĩnh viễn thất bại')
+				throw new Error(res.message || t('app:trash.permanentDeleteFailed'))
 			}
 		} catch (err: unknown) {
 			setActionLoading(false)
 			showToast({
 				type: 'error',
-				message: err instanceof Error ? err.message : 'Xóa vĩnh viễn thất bại'
+				message: err instanceof Error ? err.message : t('app:trash.permanentDeleteFailed')
 			})
 		}
 	}
@@ -201,10 +286,10 @@ export const TrashView: React.FC = () => {
 				<div>
 					<h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-2">
 						<Trash2 className="size-6 text-gray-700 dark:text-neutral-200" />
-						<span>Thùng rác</span>
+						<span>{t('app:trash.title')}</span>
 					</h2>
 					<p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">
-						Khôi phục mục đã xóa hoặc xóa vĩnh viễn để giải phóng dung lượng
+						{t('app:trash.subtitle')}
 					</p>
 				</div>
 
@@ -216,7 +301,7 @@ export const TrashView: React.FC = () => {
 						className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 transition"
 					>
 						<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-						<span>Làm mới</span>
+						<span>{t('common:actions.refresh')}</span>
 					</button>
 
 					{selectedIds.size > 0 && (
@@ -228,7 +313,7 @@ export const TrashView: React.FC = () => {
 								className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--fb-accent)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-[var(--fb-accent-hover)] disabled:opacity-50"
 							>
 								<RotateCcw size={14} />
-								<span>Khôi phục ({selectedIds.size})</span>
+								<span>{t('app:trash.restoreButton', { count: selectedIds.size })}</span>
 							</button>
 
 							<button
@@ -238,7 +323,7 @@ export const TrashView: React.FC = () => {
 								className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
 							>
 								<Trash2 size={14} />
-								<span>Xóa vĩnh viễn ({selectedIds.size})</span>
+								<span>{t('app:trash.permanentDeleteButton', { count: selectedIds.size })}</span>
 							</button>
 						</>
 					)}
@@ -251,7 +336,7 @@ export const TrashView: React.FC = () => {
 							className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300 transition"
 						>
 							<AlertTriangle size={14} />
-							<span>Dọn sạch thùng rác</span>
+							<span>{t('app:trash.emptyTrashButton')}</span>
 						</button>
 					)}
 				</div>
@@ -272,8 +357,8 @@ export const TrashView: React.FC = () => {
 					<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
 					<span>
 						{pendingDeleteIds.size > 0
-							? `Hệ thống đang xử lý yêu cầu của bạn.`
-							: 'Hệ thống đang cập nhật lại dữ liệu.'}
+							? t('app:trash.processingRequest')
+							: t('app:trash.updatingData')}
 					</span>
 				</div>
 			)}
@@ -283,16 +368,16 @@ export const TrashView: React.FC = () => {
 				{loading && items.length === 0 ? (
 					<div role="status" aria-live="polite" className="flex h-48 items-center justify-center gap-2 text-xs text-[var(--fb-muted)]">
 						<Loader2 className="size-4 animate-spin text-[var(--fb-accent)]" />
-						<span>Đang tải dữ liệu thùng rác...</span>
+						<span>{t('app:trash.loading')}</span>
 					</div>
 				) : items.length === 0 ? (
 					<div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--fb-border)] text-center">
 						<Trash2 className="size-10 text-[var(--fb-muted)] opacity-50" />
 						<p className="mt-2 text-sm font-semibold text-[var(--fb-text)]">
-							Thùng rác trống
+							{t('app:trash.emptyTitle')}
 						</p>
 						<p className="text-xs text-[var(--fb-muted)]">
-							Tệp và thư mục sau khi xóa sẽ nằm ở đây.
+							{t('app:trash.emptyDescription')}
 						</p>
 					</div>
 				) : (
@@ -303,15 +388,16 @@ export const TrashView: React.FC = () => {
 									<th className="py-2.5 px-3 w-10">
 										<input
 											type="checkbox"
+											aria-label={t('app:trash.selectAllAria')}
 											checked={items.length > 0 && selectedIds.size === items.length}
 											onChange={toggleSelectAll}
 											className="rounded text-indigo-600 cursor-pointer"
 										/>
 									</th>
-									<th className="py-2.5 px-3">Tên tệp / thư mục</th>
-									<th className="py-2.5 px-3">Kích thước</th>
-									<th className="py-2.5 px-3">Thời gian xóa</th>
-									<th className="py-2.5 px-3 text-right">Thao tác</th>
+									<th className="py-2.5 px-3">{t('app:trash.columns.name')}</th>
+									<th className="py-2.5 px-3">{t('app:trash.columns.size')}</th>
+									<th className="py-2.5 px-3">{t('app:trash.columns.deletedAt')}</th>
+									<th className="py-2.5 px-3 text-right">{t('app:trash.columns.actions')}</th>
 								</tr>
 							</thead>
 							<tbody className="divide-y divide-gray-100 text-xs dark:divide-neutral-800">
@@ -327,6 +413,7 @@ export const TrashView: React.FC = () => {
 											<td className="py-3 px-3">
 												<input
 													type="checkbox"
+													aria-label={t('app:trash.selectItemAria', { name: node.name })}
 													checked={isChecked}
 													onChange={() => toggleSelect(node.id)}
 													className="rounded text-indigo-600 cursor-pointer"
@@ -347,7 +434,7 @@ export const TrashView: React.FC = () => {
 											</td>
 											<td className="py-3 px-3 text-gray-500 dark:text-neutral-400">
 												{node.deleted_at
-													? new Date(node.deleted_at).toLocaleString('vi-VN')
+													? formatDateTime(node.deleted_at, locale)
 													: '--'}
 											</td>
 											<td className="py-3 px-3 text-right">
@@ -357,7 +444,7 @@ export const TrashView: React.FC = () => {
 														onClick={() => handleRestore([String(node.id)])}
 														disabled={actionLoading}
 														className="rounded-lg p-1.5 text-gray-500 hover:bg-indigo-50 hover:text-indigo-600 dark:text-neutral-400 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-400 transition"
-														title="Khôi phục mục này"
+														title={t('app:trash.restoreItemTitle')}
 													>
 														<RotateCcw size={15} />
 													</button>
@@ -366,7 +453,7 @@ export const TrashView: React.FC = () => {
 														onClick={() => handlePermanentDelete([String(node.id)])}
 														disabled={actionLoading}
 														className="rounded-lg p-1.5 text-gray-500 hover:bg-rose-50 hover:text-rose-600 dark:text-neutral-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 transition"
-														title="Xóa vĩnh viễn mục này"
+														title={t('app:trash.deleteItemTitle')}
 													>
 														<Trash2 size={15} />
 													</button>

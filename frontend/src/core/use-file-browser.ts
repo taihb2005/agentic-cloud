@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { FileBrowserAdapterError, FileBrowserBulkActionError } from './types'
-import type { FileBrowserAdapter, FileNode } from './types'
+import type { FileBrowserAdapter, FileBrowserMoveResult, FileNode } from './types'
 import { joinFileBrowserPath, normalizeFileBrowserPath } from './path'
 
 export type FileBrowserStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -84,8 +84,8 @@ export type UseFileBrowserResult<TMetadata = unknown> = {
 	rename: (path: string, newName: string) => Promise<FileNode<TMetadata>>
 	deleteSelected: () => Promise<void>
 	deletePaths: (paths: string[]) => Promise<void>
-	movePathsTo: (paths: string[], toDir: string) => Promise<void>
-	moveSelectedTo: (toDir: string) => Promise<void>
+	movePathsTo: (paths: string[], toDir: string) => Promise<FileBrowserMoveResult | void>
+	moveSelectedTo: (toDir: string) => Promise<FileBrowserMoveResult | void>
 	copySelection: (paths?: string[]) => void
 	cutSelection: (paths?: string[]) => void
 	pasteInto: (toDir: string) => Promise<void>
@@ -359,25 +359,33 @@ export function useFileBrowser<TMetadata = unknown>({
 			if (!adapter.createFolder) {
 				throw new FileBrowserAdapterError('not_supported', 'Folder creation is not supported by this adapter')
 			}
-			const path = joinFileBrowserPath(currentPath, name.trim())
-			const optimistic: FileNode<TMetadata> = {
-				path,
-				name: name.trim(),
-				kind: 'folder',
-				modifiedAt: new Date().toISOString()
+			const trimmedName = name.trim()
+			const path = joinFileBrowserPath(currentPath, trimmedName)
+			const hadExistingAtPath = items.some((item) => item.path === path)
+			if (!hadExistingAtPath) {
+				const optimistic: FileNode<TMetadata> = {
+					path,
+					name: trimmedName,
+					kind: 'folder',
+					modifiedAt: new Date().toISOString()
+				}
+				setItems((current) => mergeItems(current, [optimistic]))
 			}
-			setItems((current) => mergeItems(current, [optimistic]))
 
 			try {
 				const created = await adapter.createFolder(path)
-				setItems((current) => mergeItems(removePaths(current, [path]), [created]))
+				setItems((current) =>
+					mergeItems(hadExistingAtPath ? current : removePaths(current, [path]), [created])
+				)
 				return created
 			} catch (caught) {
-				setItems((current) => removePaths(current, [path]))
+				if (!hadExistingAtPath) {
+					setItems((current) => removePaths(current, [path]))
+				}
 				throw caught
 			}
 		},
-		[adapter, currentPath]
+		[adapter, currentPath, items]
 	)
 
 	const rename = useCallback(
@@ -460,8 +468,9 @@ export function useFileBrowser<TMetadata = unknown>({
 			}
 
 			const destination = normalizeFileBrowserPath(toDir)
+			let moveResult: FileBrowserMoveResult | void
 			try {
-				await adapter.move(normalizedPaths, destination)
+				moveResult = await adapter.move(normalizedPaths, destination)
 			} catch (caught) {
 				if (caught instanceof FileBrowserBulkActionError) {
 					const succeededPaths = caught.succeededPaths.map(normalizeFileBrowserPath)
@@ -493,14 +502,17 @@ export function useFileBrowser<TMetadata = unknown>({
 			} else {
 				setItems((current) => removePaths(current, normalizedPaths))
 			}
+
+			return moveResult
 		},
 		[adapter, currentPath, refresh]
 	)
 
 	const moveSelectedTo = useCallback(
 		async (toDir: string) => {
-			await movePathsTo(selectedPaths, toDir)
+			const moveResult = await movePathsTo(selectedPaths, toDir)
 			setClipboard((current) => (current?.type === 'cut' ? null : current))
+			return moveResult
 		},
 		[movePathsTo, selectedPaths]
 	)
