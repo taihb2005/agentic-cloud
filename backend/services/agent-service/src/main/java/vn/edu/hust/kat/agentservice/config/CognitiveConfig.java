@@ -1,17 +1,14 @@
 package vn.edu.hust.kat.agentservice.config;
 
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.http.client.jdk.JdkHttpClient;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.embedding.EmbeddingModel;
-import dev.langchain4j.model.openai.OpenAiChatModel;
-import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
-import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import dev.langchain4j.model.openai.*;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolProvider;
-import dev.langchain4j.skills.ClassPathSkillLoader;
-import dev.langchain4j.skills.Skill;
-import dev.langchain4j.skills.Skills;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import dev.langchain4j.store.embedding.pgvector.DefaultMetadataStorageConfig;
@@ -22,8 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import vn.edu.hust.kat.agentservice.context.UserContextManager;
-import vn.edu.hust.kat.agentservice.core.CloudChatModel;
 import vn.edu.hust.kat.agentservice.core.CloudChatModel;
 import vn.edu.hust.kat.agentservice.core.DelegatedStreamingChatModel;
 import vn.edu.hust.kat.agentservice.core.CloudAgent;
@@ -50,29 +47,74 @@ public class CognitiveConfig {
     @Value("${app.llm.openai.embedding-model:text-embedding-3-small}")
     private String embeddingModelName;
 
+    @Value("${app.llm.openai.log-requests:false}")
+    private boolean logLlmRequests;
+
+    @Value("${app.llm.openai.log-responses:false}")
+    private boolean logLlmResponses;
+
     @Bean
+    @Primary
     public ChatModel ChatModel() {
         log.info("Initializing ChatModel with model: {}", modelName);
-        return OpenAiChatModel.builder()
+        return OpenAiResponsesChatModel.builder()
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .modelName(modelName)
-                .timeout(Duration.ofSeconds(60))
-                .logRequests(true)
-                .logResponses(true)
+                .reasoningEffort("medium")
+                .httpClientBuilder(JdkHttpClient.builder()
+                        .connectTimeout(Duration.ofSeconds(15))
+                        .readTimeout(Duration.ofSeconds(120)))
+                .logRequests(logLlmRequests)
+                .logResponses(logLlmResponses)
                 .build();
+    }
+
+    @Bean("intentRouterChatModel")
+    public ChatModel intentRouterChatModel(
+            IntentRouterConfig intentRouterConfig,
+            UserContextManager userContextManager
+    ) {
+        log.info("Initializing IntentRouter ChatModel with model: {} (maxTokens={}, timeout={}s)",
+                intentRouterConfig.getModelName(),
+                intentRouterConfig.getMaxCompletionTokens(),
+                intentRouterConfig.getTimeoutSeconds());
+
+        OpenAiChatModel.OpenAiChatModelBuilder builder = OpenAiChatModel.builder()
+                .apiKey(apiKey)
+                .baseUrl(baseUrl)
+                .modelName(intentRouterConfig.getModelName())
+                .maxCompletionTokens(intentRouterConfig.getMaxCompletionTokens())
+                .maxRetries(intentRouterConfig.getMaxRetries())
+                .httpClientBuilder(JdkHttpClient.builder()
+                        .connectTimeout(Duration.ofSeconds(5))
+                        .readTimeout(Duration.ofSeconds(Math.max(1, intentRouterConfig.getTimeoutSeconds()))))
+                .logRequests(intentRouterConfig.isLogRequests())
+                .logResponses(intentRouterConfig.isLogResponses());
+
+        if (intentRouterConfig.getTemperature() != null) {
+            builder.temperature(intentRouterConfig.getTemperature());
+        }
+        if (intentRouterConfig.isJsonMode()) {
+            builder.responseFormat(ResponseFormat.JSON);
+        }
+
+        return new CloudChatModel(builder.build(), userContextManager);
     }
 
     @Bean
     public StreamingChatModel streamingChatModel() {
         log.info("Initializing StreamingChatModel with model: {}", modelName);
-        return OpenAiStreamingChatModel.builder()
+        return OpenAiResponsesStreamingChatModel.builder()
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .modelName(modelName)
-                .timeout(Duration.ofSeconds(60))
-                .logRequests(true)
-                .logResponses(true)
+                .reasoningEffort("medium")
+                .httpClientBuilder(JdkHttpClient.builder()
+                        .connectTimeout(Duration.ofSeconds(15))
+                        .readTimeout(Duration.ofSeconds(120)))
+                .logRequests(logLlmRequests)
+                .logResponses(logLlmResponses)
                 .build();
     }
 

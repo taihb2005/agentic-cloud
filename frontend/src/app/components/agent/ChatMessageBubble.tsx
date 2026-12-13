@@ -1,55 +1,14 @@
 import React, { useState } from 'react'
-import Markdown from 'react-markdown'
 import { AlertCircle, Ban, Bot, Check, Copy, FolderOpen, Loader2, Undo2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { ActionProposalDto, AuditActionSummaryDto } from '../../../adapters/agentic-cloud/types'
+import { getActiveLocale, i18n } from '../../../i18n'
+import { formatTime } from '../../../i18n/format'
 import { useOptionalAgentChat, type AgentUIMessage, type ProposalDecisionStatus } from '../../context/AgentChatContext'
 import { ActionProposalCard } from './ActionProposalCard'
+import { ChatContentRenderer } from './ChatContentRenderer'
 
-function extractNodeIdFromHref(href?: string): string | null {
-	if (!href) return null
-	try {
-		const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
-		const parsed = new URL(href, base)
-		if (typeof window !== 'undefined' && parsed.origin !== window.location.origin) {
-			return null
-		}
-		const pathMatch = /^\/(?:n|nodes)\/([^/?#]+)\/?$/.exec(parsed.pathname)
-		if (pathMatch?.[1]) {
-			return decodeURIComponent(pathMatch[1])
-		}
-		const queryNode = parsed.searchParams.get('node')
-		if (queryNode) {
-			return queryNode
-		}
-	} catch {
-		const directMatch = /^\/?(?:n|nodes)\/([^/?#]+)\/?$/.exec(href.trim())
-		if (directMatch?.[1]) {
-			return decodeURIComponent(directMatch[1])
-		}
-	}
-	return null
-}
-
-const MARKDOWN_CLASSES = [
-	'text-xs leading-relaxed text-gray-800 dark:text-neutral-200 [overflow-wrap:anywhere]',
-	'[&>*+*]:mt-2',
-	'[&_h1]:text-sm [&_h1]:font-bold [&_h2]:text-[13px] [&_h2]:font-bold [&_h3]:text-xs [&_h3]:font-bold',
-	'[&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_li]:my-0.5',
-	'[&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[11px] dark:[&_code]:bg-neutral-800',
-	'[&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-gray-900 [&_pre]:p-2.5 [&_pre]:text-gray-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0',
-	'[&_a]:text-[var(--fb-accent)] [&_a]:underline',
-	'[&_blockquote]:border-l-2 [&_blockquote]:border-gray-300 [&_blockquote]:pl-2.5 [&_blockquote]:text-gray-600 dark:[&_blockquote]:border-neutral-700 dark:[&_blockquote]:text-neutral-400',
-	'[&_table]:w-full [&_table]:border-collapse [&_th]:border [&_td]:border [&_th]:border-gray-200 [&_td]:border-gray-200 [&_th]:px-2 [&_td]:px-2 [&_th]:py-1 [&_td]:py-1 dark:[&_th]:border-neutral-700 dark:[&_td]:border-neutral-700'
-].join(' ')
-
-function formatTime(iso?: string | null): string {
-	if (!iso) return ''
-	try {
-		return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-	} catch {
-		return ''
-	}
-}
+const AGENT_COMMON_NS = ['agent', 'common'] as const
 
 export const ChatMessageBubble: React.FC<{
 	message: AgentUIMessage
@@ -70,10 +29,12 @@ export const ChatMessageBubble: React.FC<{
 	onRejectProposal,
 	onUndoTurn
 }) => {
+	const { t } = useTranslation(AGENT_COMMON_NS, { i18n })
+	const locale = getActiveLocale(i18n)
 	const [copied, setCopied] = useState(false)
 	const agentChat = useOptionalAgentChat()
 	const isUser = message.role === 'USER'
-	const timeLabel = formatTime(message.createdAt)
+	const timeLabel = formatTime(message.createdAt, locale)
 	const turnId = message.turnId
 	const hasUndoable = Boolean(turnId && turnAuditActions.some((a) => a.undo_status === 'UNDOABLE'))
 	const isTurnUndoing = Boolean(turnId && undoingIds.has(turnId))
@@ -96,7 +57,11 @@ export const ChatMessageBubble: React.FC<{
 					</span>
 				)}
 				<div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--fb-accent)] px-3.5 py-2.5 text-xs leading-relaxed text-white shadow-2xs">
-					<p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
+					<ChatContentRenderer
+						content={message.content}
+						variant="user"
+						onNavigateToNode={agentChat?.navigateToNode}
+					/>
 				</div>
 				{timeLabel && <span className="px-1 text-[10px] text-[var(--fb-muted)]">{timeLabel}</span>}
 			</div>
@@ -135,39 +100,13 @@ export const ChatMessageBubble: React.FC<{
 					}`}
 				>
 					{message.isError || message.isCancelled ? (
-						<p className="text-xs leading-relaxed">{message.content}</p>
+						<p className="whitespace-pre-wrap text-xs leading-relaxed">{message.content}</p>
 					) : (
-						<div className={MARKDOWN_CLASSES}>
-							<Markdown
-								components={{
-									a: ({ href, children, ...props }) => {
-										const nodeId = extractNodeIdFromHref(href)
-										if (nodeId && agentChat) {
-											return (
-												<a
-													{...props}
-													href={`/n/${encodeURIComponent(nodeId)}`}
-													onClick={(e) => {
-														e.preventDefault()
-														agentChat.navigateToNode(nodeId)
-													}}
-													className="font-medium text-[var(--fb-accent)] underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
-												>
-													{children}
-												</a>
-											)
-										}
-										return (
-											<a {...props} href={href} target="_blank" rel="noopener noreferrer">
-												{children}
-											</a>
-										)
-									}
-								}}
-							>
-								{message.content}
-							</Markdown>
-						</div>
+						<ChatContentRenderer
+							content={message.content}
+							variant="assistant"
+							onNavigateToNode={agentChat?.navigateToNode}
+						/>
 					)}
 
 					{message.pendingProposals && message.pendingProposals.length > 0 && (
@@ -194,8 +133,8 @@ export const ChatMessageBubble: React.FC<{
 							disabled={isTurnUndoing || isSending}
 							onClick={() => onUndoTurn(turnId)}
 							className="inline-flex items-center justify-center rounded-md p-1 text-[var(--fb-muted)] transition-colors hover:bg-[var(--fb-accent-soft)] hover:text-[var(--fb-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:cursor-not-allowed disabled:opacity-50"
-							title="Hoàn tác"
-							aria-label="Hoàn tác"
+							title={t('agent:message.undoTitle')}
+							aria-label={t('agent:message.undoTitle')}
 						>
 							{isTurnUndoing ? <Loader2 className="size-3.5 animate-spin" /> : <Undo2 className="size-3.5" />}
 						</button>
@@ -205,10 +144,10 @@ export const ChatMessageBubble: React.FC<{
 							type="button"
 							onClick={handleCopy}
 							className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] text-[var(--fb-muted)] opacity-100 transition-opacity hover:bg-[var(--fb-surface-2)] hover:text-[var(--fb-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-							title="Sao chép nội dung"
+							title={t('agent:message.copyTitle')}
 						>
 							{copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-							<span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+							<span>{copied ? t('common:actions.copied') : t('common:actions.copy')}</span>
 						</button>
 					)}
 				</div>

@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.LogMasker;
 import vn.edu.hust.kat.storageservice.config.MinioProperties;
 import vn.edu.hust.kat.storageservice.dto.internal.PublicZipDownloadScope;
 import vn.edu.hust.kat.storageservice.dto.request.CreateFolderRequest;
@@ -78,6 +80,16 @@ public class FsPublicShareService {
         String normalizedMode = isGroupMode(policyShare.getShareMode())
                 ? FsNodeShareService.MODE_USER_GROUP
                 : FsNodeShareService.MODE_PUBLIC_LINK;
+
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.share.public_access")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.STORAGE_NODE_ID, node.getId())
+                .addKeyValue(EcsLogFields.STORAGE_SHARE_SCOPE, normalizedMode)
+                .addKeyValue(EcsLogFields.STORAGE_SHARE_PERMISSION, authorized.effectivePermission())
+                .log("Accessed shared node {} via token={}", node.getId(), LogMasker.maskToken(shareToken));
 
         return PublicShareInfoResponse.builder()
                 .shareToken(authorized.linkShareToken())

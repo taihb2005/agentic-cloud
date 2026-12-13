@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.internal.PublicZipDownloadScope;
 import vn.edu.hust.kat.storageservice.dto.internal.ZipDownloadPlan;
 import vn.edu.hust.kat.storageservice.dto.request.CreateFolderRequest;
@@ -162,7 +163,7 @@ public class FsPublicShareController {
                 shareToken, callerUserId, request.getName(), request.getParentId());
         NodeResponse response = fsPublicShareService.createFolder(shareToken, callerUserId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Tạo thư mục thành công", response, HttpStatus.CREATED));
+                .body(ApiResponse.success(I18nMessages.msg("storage.folder.create_success"), response, HttpStatus.CREATED));
     }
 
     @PostMapping("/{shareToken}/files/upload-urls")
@@ -179,7 +180,7 @@ public class FsPublicShareController {
         log.info("Xin upload URLs trong shared folder: shareToken={}, callerUserId={}, số file={}",
                 shareToken, callerUserId, request.getFiles() != null ? request.getFiles().size() : 0);
         UploadUrlsResponse response = fsPublicShareService.getUploadUrls(shareToken, callerUserId, request);
-        return ResponseEntity.ok(ApiResponse.success("Thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.success"), response));
     }
 
     private UUID resolveUserId(FsUser user, UUID headerUserId) {

@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { FileNode } from '../core/types'
+import { i18n } from '../i18n'
 import { getFileCategory, getFileExtension, isTextFile } from './file-types'
 
 /** File body handed to plugins: text for `read: 'text'`, bytes for `read: 'binary'`. */
@@ -84,14 +86,21 @@ export const audioPreviewer: FileBrowserPreviewer = {
 	component: ({ item, url }) => <audio aria-label={item.name} className="w-full max-w-[480px]" controls src={url} />
 }
 
+function PdfFallbackLink({ name, url }: { name: string; url: string }) {
+	const { t } = useTranslation('fileBrowser', { i18n })
+	return (
+		<a className="font-semibold text-[var(--fb-accent)] underline" href={url} rel="noreferrer" target="_blank">
+			{t('fileView.openPdf', { name })}
+		</a>
+	)
+}
+
 export const pdfPreviewer: FileBrowserPreviewer = {
 	id: 'pdf',
 	match: (item) => getFileCategory(item) === 'pdf',
 	component: ({ item, url }) => (
 		<object aria-label={item.name} className={FRAME_CLASS} data={url} type="application/pdf">
-			<a className="font-semibold text-[var(--fb-accent)] underline" href={url} rel="noreferrer" target="_blank">
-				Mở {item.name}
-			</a>
+			<PdfFallbackLink name={item.name} url={url} />
 		</object>
 	)
 }
@@ -152,6 +161,6 @@ export async function fetchFileContent(
 	signal?: AbortSignal
 ): Promise<FileBrowserFileContent> {
 	const response = await fetch(url, { signal })
-	if (!response.ok) throw new Error(`Could not load file (${response.status})`)
+	if (!response.ok) throw new Error(i18n.t('fileBrowser:fileView.fetchError', { status: response.status }))
 	return read === 'binary' ? response.arrayBuffer() : response.text()
 }

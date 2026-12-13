@@ -7,7 +7,7 @@ import java.util.UUID;
 @Getter
 public class AgentExecutionCancelledException extends RuntimeException {
 
-    private static final String DEFAULT_MESSAGE = "Yêu cầu thực thi AI Agent đã bị hủy bởi người dùng.";
+    private static final String DEFAULT_MESSAGE = "agent.chat.cancel.none";
 
     private final String requestId;
     private final UUID conversationId;

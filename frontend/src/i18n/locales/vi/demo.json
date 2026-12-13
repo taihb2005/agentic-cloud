@@ -1,0 +1,40 @@
+{
+	"title": "Trình duyệt tệp React (Thử nghiệm bộ nhớ)",
+	"connectButton": "Kết nối Agentic Cloud",
+	"modeSelectorAria": "Chế độ thử nghiệm",
+	"loadingSamples": "Đang tải tệp mẫu...",
+	"rootLabel": "Tệp tin",
+	"ragRootLabel": "RAG",
+	"ragEmptyTitle": "Không có nguồn dữ liệu RAG",
+	"ragEmptyDescription": "Tải lên nguồn dữ liệu để bắt đầu lập chỉ mục.",
+	"modes": {
+		"full": {
+			"label": "Đầy đủ",
+			"description": "Bật đủ tính năng bộ nhớ tùy chọn."
+		},
+		"readonly": {
+			"label": "Chỉ xem",
+			"description": "Chế độ người xem, tắt các quyền chỉnh sửa."
+		},
+		"minimal": {
+			"label": "Tối giản",
+			"description": "Bỏ qua thao tác sửa đổi và nén zip."
+		},
+		"policy": {
+			"label": "Chính sách tải lên",
+			"description": "Bật kiểm tra định dạng MIME, kích thước và hạn mức."
+		},
+		"compact": {
+			"label": "Thu gọn",
+			"description": "Thu gọn mật độ hiển thị."
+		},
+		"empty": {
+			"label": "Thư mục trống",
+			"description": "Nhãn gốc tùy chỉnh và trạng thái trống."
+		},
+		"denied": {
+			"label": "Từ chối",
+			"description": "Trạng thái từ chối truy cập từ adapter."
+		}
+	}
+}

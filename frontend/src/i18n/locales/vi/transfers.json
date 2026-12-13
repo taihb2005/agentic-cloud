@@ -1,0 +1,59 @@
+{
+	"widget": {
+		"ariaLabel": "Truyền tệp",
+		"title": "Truyền tệp",
+		"summaryActiveAndErrors": "{{activeCount}} đang xử lý, {{errorCount}} lỗi",
+		"summaryActive": "{{activeCount}} đang xử lý",
+		"summaryErrors": "{{errorCount}} lỗi tải lên",
+		"collapseAria": "Thu gọn danh sách truyền tệp",
+		"expandAria": "Mở rộng danh sách truyền tệp",
+		"closeAria": "Đóng bảng truyền tệp",
+		"closeTitle": "Đóng bảng truyền tệp",
+		"failedGroupTitle_other": "Có {{count}} tệp tải lên thất bại",
+		"clearAllErrors": "Xóa tất cả",
+		"openDownloadAria": "Mở tệp tải xuống đã chuẩn bị",
+		"dismissDownloadAria": "Bỏ qua tải xuống",
+		"largeZipWarning": "Tệp zip client lớn",
+		"preparingZip": "Đang chuẩn bị tệp zip",
+		"downloadFailed": "Tải xuống thất bại",
+		"uploadingGroup": "Đang tải lên {{name}}",
+		"cancelGroupAria": "Hủy nhóm tải lên {{name}}",
+		"uploadFailedRemoved": "Tải lên thất bại (đã xóa khỏi hàng đợi): {{error}}",
+		"dismissErrorAria": "Đóng thông báo lỗi {{name}}",
+		"dismissErrorTitle": "Đóng thông báo lỗi",
+		"pauseUploadAria": "Tạm dừng tải lên {{name}}",
+		"pauseTitle": "Tạm dừng",
+		"resumeUploadAria": "Tiếp tục tải lên {{name}}",
+		"resumeTitle": "Tiếp tục",
+		"cancelUploadAria": "Hủy tải lên {{name}}"
+	},
+	"resumePrompt": {
+		"label": "Tiếp tục tải lên",
+		"title": "Tiếp tục tải lên",
+		"message_other": "Tiếp tục tải lên {{count}} tệp?",
+		"dismiss": "Bỏ qua",
+		"confirm": "Tiếp tục tải lên"
+	},
+	"groupSummary": {
+		"files_other": "{{completed}} / {{total}} tệp",
+		"withFolders_other": "{{files}}, {{folders}} thư mục đã tạo"
+	},
+	"status": {
+		"queued": "Đang chờ",
+		"uploading": "Đang tải lên",
+		"failed": "Thất bại",
+		"paused": "Đã tạm dừng",
+		"completed": "Hoàn tất",
+		"failedWithError": "{{status}}: {{error}}",
+		"uploadingWithSpeed": "{{status}}, {{speed}}/s"
+	},
+	"download": {
+		"readyNamedWithExpiry": "Tải xuống {{name}}, hết hạn sau {{expiresIn}}",
+		"readyNamed": "Tải xuống {{name}}",
+		"readyWithExpiry": "Tải xuống sẵn sàng, hết hạn sau {{expiresIn}}",
+		"ready": "Tải xuống sẵn sàng",
+		"minutes": "{{count}} phút",
+		"hours": "{{count}} giờ",
+		"days": "{{count}} ngày"
+	}
+}

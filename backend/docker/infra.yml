@@ -2,8 +2,7 @@ services:
   kafka:
     image: apache/kafka:latest
     container_name: kafka
-    ports:
-      - "9092:9092"
+    restart: always
     environment:
       KAFKA_LISTENERS: CONTROLLER://:9093,INTERNAL://:9094,EXTERNAL://0.0.0.0:9092
 
@@ -44,14 +43,3 @@ services:
       - user-db-net
       - storage-db-net
       - agent-db-net
-
-  mc:
-    image: taihb2005/minio-mc:1.0.0
-    container_name: minio-mc
-    depends_on:
-      - minio
-    networks:
-      - microservice-net
-    entrypoint: /bin/sh
-    stdin_open: true
-    tty: true

@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpMethod;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -14,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.entity.FsUser;
 import vn.edu.hust.kat.storageservice.repository.FsUserRepository;
 
@@ -70,6 +72,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
                     UsernamePasswordAuthenticationToken authenticatedUser = new UsernamePasswordAuthenticationToken(user, null, authorities);
                     authenticatedUser.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authenticatedUser);
+                    MDC.put(EcsLogFields.USER_ID, userId);
 
                     log.debug("Authenticated user via Gateway header: userId={}, role={}", userId, roles);
                 } else {

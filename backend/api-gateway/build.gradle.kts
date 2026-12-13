@@ -1,6 +1,7 @@
 plugins {
     id("java")
     id("vn.edu.hust.kat.spring-boot-conventions")
+    id("vn.edu.hust.kat.visualization-conventions")
 }
 
 group = "vn.edu.hust.kat.apigateway"
@@ -15,6 +16,7 @@ dependencies {
     implementation(libs.spring.boot.starter.webflux)
     implementation(libs.spring.boot.starter.security)
     implementation(libs.spring.cloud.starter.gateway.server.webflux)
+    implementation(libs.spring.boot.starter.data.redis)
 
     // ============================================================
     // JWT
@@ -61,4 +63,6 @@ dependencies {
 
     implementation(project(":common"))
     implementation(project(":common-proto"))
+
+    implementation(libs.io.opentelemetry.api)
 }

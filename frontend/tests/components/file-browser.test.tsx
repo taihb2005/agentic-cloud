@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { InMemoryFileBrowserAdapter } from '@/adapters/in-memory'
 import { FileBrowser } from '@/components/file-browser'
 import { FileBrowserAdapterError, FileBrowserBulkActionError } from '@/core/types'
+import { i18n } from '@/i18n'
 import { FileBrowserProvider } from '@/transfers/file-browser-provider'
 import { TransferManager } from '@/transfers/transfer-manager'
 
@@ -89,6 +90,10 @@ const selectedItem = () => document.querySelector('[data-fb-path][aria-selected=
 const openFileView = () => document.querySelector('[data-fb-file-view]')
 
 describe('FileBrowser', () => {
+	beforeEach(async () => {
+		await i18n.changeLanguage('en')
+	})
+
 	test('renders toolbar, grid/list toggle, selection details, and preview modal', async () => {
 		const user = userEvent.setup()
 		const adapter = await adapterWithFiles()

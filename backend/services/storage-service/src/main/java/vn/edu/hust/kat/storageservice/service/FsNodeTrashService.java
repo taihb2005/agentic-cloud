@@ -12,7 +12,7 @@ import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.api.response.BatchOperationResponse;
 import vn.edu.hust.kat.common.api.response.OperationFailure;
-import vn.edu.hust.kat.common.api.response.OperationResponse;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.dto.response.*;
 import vn.edu.hust.kat.storageservice.entity.FsNode;
 import vn.edu.hust.kat.storageservice.kafka.event.NodePermanentDeleteEvent;
@@ -25,12 +25,11 @@ import java.util.*;
 @Slf4j
 public class FsNodeTrashService {
 
-    public static final int ASYNC_THRESHOLD = 50;
-
     private final FsNodeRepository fsNodeRepository;
     private final FsNodeService fsNodeService;
     private final MinioStorageService minioStorageService;
     private final OutboxService outboxService;
+    private final NodeNameResolver nodeNameResolver;
 
     /**
      * Lấy danh sách các node trong thùng rác có phân trang và bộ lọc.
@@ -99,6 +98,7 @@ public class FsNodeTrashService {
 
         List<RestoreResult> succeeded = new ArrayList<>();
         List<OperationFailure<NodeFailureResult>> failed = new ArrayList<>();
+        Map<Long, Set<String>> reservedNamesByParent = new HashMap<>();
 
         nodeIds.forEach(nodeIdStr -> {
             try {
@@ -140,32 +140,35 @@ public class FsNodeTrashService {
                 }
 
                 Long targetParentId = targetParent.getId();
+                String targetParentPath = targetParent.getMaterializedPath();
+                String oldPath = node.getMaterializedPath();
+                boolean isFolder = Boolean.TRUE.equals(node.getIsFolder());
+                String originalName = node.getName();
 
-                // Kiểm tra trùng tên trong thư mục khôi phục
-                boolean duplicated = fsNodeRepository.existsActiveNodeByParentAndName(userId, targetParentId, node.getName(), nodeId);
+                // Khóa dòng thư mục đích trước khi cấp tên để tránh race condition
+                fsNodeRepository.lockNodeById(targetParentId);
 
-                // Tạm thời ngăn không cho khôi phục về
-                // TODO(Triển khai thuật toán rename nếu trùng)
-                if (duplicated) {
+                Set<String> reservedNames = reservedNamesByParent.computeIfAbsent(targetParentId, k -> new HashSet<>());
+                String resolvedName = nodeNameResolver.resolveUniqueName(
+                        userId,
+                        targetParentId,
+                        originalName,
+                        isFolder,
+                        nodeId,
+                        reservedNames
+                );
+                boolean renamed = !Objects.equals(originalName, resolvedName);
 
-                    String folderDesc = targetParent.getParent() == null ? "thư mục gốc" : "thư mục cha";
-
-                    NodeFailureResult failureData = NodeFailureResult.builder()
-                                    .nodeId(nodeIdStr)
-                                    .build();
-
-                    failed.add(OperationFailure.nameAlreadyExists()
-                                    .body("Đã tồn tại file hoặc thư mục cùng tên '" + node.getName() + "' trong " + folderDesc, failureData));
-
-                    return;
+                // Đổi tên trước khi bỏ trạng thái đã xóa để thỏa mãn partial unique index
+                if (renamed) {
+                    fsNodeRepository.renameNode(nodeId, resolvedName);
+                    log.info("Đổi tên node {} khi khôi phục do trùng tên: '{}' -> '{}'", nodeId, originalName, resolvedName);
                 }
 
                 // Khôi phục node về thư mục chỉ định
-                String oldPath = node.getMaterializedPath();
-
                 int affected;
 
-                if (Boolean.TRUE.equals(node.getIsFolder())) {
+                if (isFolder) {
                     affected = fsNodeRepository.restoreFolderAndDescendants(userId, oldPath, deleteBatchId);
                     log.info("Khôi phục thư mục thành công, nodeId={}, có {} dòng bị ảnh hưởng", nodeId, affected);
                 } else {
@@ -189,12 +192,12 @@ public class FsNodeTrashService {
                 // Trường hợp cần rebase về root
                 if (needRebaseToRoot) {
 
-                    if (node.getIsFolder()) {
+                    if (isFolder) {
 
-                        fsNodeRepository.moveFolderAndDescendents(nodeId, targetParentId, oldPath, targetParent.getMaterializedPath());
+                        fsNodeRepository.moveFolderAndDescendents(nodeId, targetParentId, oldPath, targetParentPath);
 
                     } else {
-                        fsNodeRepository.moveFile(nodeId, targetParentId, targetParent.getMaterializedPath());
+                        fsNodeRepository.moveFile(nodeId, targetParentId, targetParentPath);
                     }
                 }
 
@@ -212,10 +215,14 @@ public class FsNodeTrashService {
                                         .toString()
                                         : null);
 
+                String finalName = updatedNode.getName() != null ? updatedNode.getName() : resolvedName;
+
                 succeeded.add(RestoreResult.builder()
                                 .id(nodeIdStr)
                                 .parentId(parentIdResult)
-                                .name(updatedNode.getName())
+                                .name(finalName)
+                                .originalName(originalName)
+                                .renamed(renamed)
                                 .isFolder(updatedNode.getIsFolder())
                                 .nodeStatus(updatedNode.getNodeStatus() != null ? updatedNode.getNodeStatus().toString() : "ACTIVE")
                                 .restoredCount(Boolean.TRUE.equals(updatedNode.getIsFolder()) ? affected : null)
@@ -375,6 +382,15 @@ public class FsNodeTrashService {
                     deleteObjects
             );
             outboxService.createNodePermanentDeleteEvent(event);
+            log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.node.permanent_delete")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_BATCH_ID, operationId.toString())
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_COUNT, deleteObjects.size())
+                    .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, eventId.toString())
+                    .log("Queued asynchronous permanent delete via outbox");
         }
 
         return BatchOperationResponse.of(total, succeeded, failed);

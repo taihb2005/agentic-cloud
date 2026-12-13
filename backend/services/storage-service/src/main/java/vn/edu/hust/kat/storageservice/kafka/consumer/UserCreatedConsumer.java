@@ -10,6 +10,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import vn.edu.hust.kat.common.kafka.event.BaseEvent;
 import vn.edu.hust.kat.common.kafka.payload.UserCreatedPayload;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.LogMasker;
 import vn.edu.hust.kat.storageservice.config.KafkaTopicProperties;
 import vn.edu.hust.kat.storageservice.dto.request.InitUserStorageRequest;
 import vn.edu.hust.kat.storageservice.dto.response.UserStorageResponse;
@@ -30,7 +32,7 @@ public class UserCreatedConsumer {
             groupId = "storage-service-group"
     )
     public void consume(String message) {
-        log.info("Nhận được message từ Kafka topic 'user.events.user-created': {}", message);
+        log.debug("Received Kafka message on topic user.events.user-created");
         try {
             JsonNode jsonNode = jsonMapper.readTree(message);
             String eventType = jsonNode.has("eventType")
@@ -42,8 +44,6 @@ public class UserCreatedConsumer {
                     BaseEvent<UserCreatedPayload> event = parseFromString(message, UserCreatedPayload.class);
 
                     UserCreatedPayload payload = event.getPayload();
-                    log.info("Đang xử lý USER_CREATED event cho user_id: {}, email: {}", payload.getId(), payload.getEmail());
-
                     InitUserStorageRequest request = InitUserStorageRequest.builder()
                             .userId(UUID.fromString(payload.getId()))
                             .username(payload.getUsername())
@@ -51,14 +51,39 @@ public class UserCreatedConsumer {
                             .build();
 
                     UserStorageResponse response = storageUserService.initUserStorage(request);
-                    log.info("Đã khởi tạo xong cây thư mục và storage cho user {}", response);
+                    log.atInfo()
+                            .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.init")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                            .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                            .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, "storage-service-group")
+                            .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, event.getEventId())
+                            .addKeyValue(EcsLogFields.MESSAGING_EVENT_TYPE, eventType)
+                            .addKeyValue(EcsLogFields.USER_ID, payload.getId())
+                            .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(payload.getEmail()))
+                            .addKeyValue(EcsLogFields.STORAGE_NODE_ID, response.getRootNodeId())
+                            .addKeyValue(EcsLogFields.STORAGE_QUOTA_MAX, response.getStorageMaxQuotaBytes())
+                            .log("Initialized storage workspace for user {}", payload.getId());
                 }
 
-                default -> log.warn("Bỏ qua event type không được hỗ trợ: {}", eventType);
+                default -> log.atWarn()
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.init")
+                        .addKeyValue(EcsLogFields.MESSAGING_EVENT_TYPE, eventType)
+                        .log("Ignored unsupported eventType={}", eventType);
             }
 
         } catch (Exception e) {
-            log.error("Lỗi khi xử lý message từ Kafka: {}", message, e);
+            log.atError()
+                    .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.init")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                    .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, "storage-service-group")
+                    .setCause(e)
+                    .log("Failed to process user-created Kafka event");
         }
     }
 

@@ -7,9 +7,6 @@ import dev.langchain4j.model.chat.request.json.JsonNumberSchema;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import dev.langchain4j.model.chat.request.json.JsonSchemaElement;
 import dev.langchain4j.model.chat.request.json.JsonStringSchema;
-import dev.langchain4j.skills.ClassPathSkillLoader;
-import dev.langchain4j.skills.Skill;
-import dev.langchain4j.skills.Skills;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,37 +15,30 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
-import org.springframework.stereotype.Component;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
  * Loads @Tool and @P descriptions from an external YAML file (default: classpath:prompts/tool-prompts.yml)
  * and enriches LangChain4j {@link ToolSpecification} instances at runtime without hardcoding prompts in Java classes.
  */
-@Component
+@Configuration
 @Slf4j
 public class ToolPromptRegistry {
-
-    public static final String DEFAULT_PROMPTS_LOCATION = "classpath:prompts/tool-prompts.yml";
-
     private final Map<String, ToolPromptDefinition> toolPrompts;
 
-    public ToolPromptRegistry() {
-        this(new DefaultResourceLoader(), DEFAULT_PROMPTS_LOCATION);
-    }
-
+    @Autowired
     public ToolPromptRegistry(
             ResourceLoader resourceLoader,
-            @Value("${app.agent.prompts.tools-location:" + DEFAULT_PROMPTS_LOCATION + "}") String location
+            @Value("${app.agent.prompts.tools-location}") String location
     ) {
         this.toolPrompts = loadToolPrompts(resourceLoader, location);
     }
@@ -193,6 +183,11 @@ public class ToolPromptRegistry {
             log.error("Failed to load tool prompts from {}: {}", location, e.getMessage(), e);
         }
         return Collections.unmodifiableMap(loaded);
+    }
+
+    @Bean
+    public ResourceLoader resourceLoader() {
+        return new DefaultResourceLoader();
     }
 
     @Data

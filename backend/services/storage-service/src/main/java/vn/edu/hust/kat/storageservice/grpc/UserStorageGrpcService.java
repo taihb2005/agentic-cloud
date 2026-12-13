@@ -439,6 +439,10 @@ public class UserStorageGrpcService extends StorageServiceGrpc.StorageServiceImp
                     ? batchResult.getSucceeded().getFirst()
                     : null;
 
+            String restoreMessage = (restored != null && Boolean.TRUE.equals(restored.getRenamed()))
+                    ? "Đã khôi phục '" + nullSafe(restored.getOriginalName()) + "' thành '" + nullSafe(restored.getName()) + "' (đổi tên do trùng)"
+                    : "Đã khôi phục node từ thùng rác thành công";
+
             RestoreNodeGrpcResponse response = RestoreNodeGrpcResponse.newBuilder()
                     .setNodeId(restored != null ? nullSafe(restored.getId()) : nullSafe(request.getNodeId()))
                     .setParentId(restored != null ? nullSafe(restored.getParentId()) : "")
@@ -446,7 +450,7 @@ public class UserStorageGrpcService extends StorageServiceGrpc.StorageServiceImp
                     .setIsFolder(restored != null && Boolean.TRUE.equals(restored.getIsFolder()))
                     .setNodeStatus(restored != null ? nullSafe(restored.getNodeStatus()) : "ACTIVE")
                     .setRestoredCount(restored != null && restored.getRestoredCount() != null ? restored.getRestoredCount() : 1)
-                    .setMessage("Đã khôi phục node từ thùng rác thành công")
+                    .setMessage(restoreMessage)
                     .build();
 
             responseObserver.onNext(response);

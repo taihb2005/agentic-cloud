@@ -14,7 +14,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import vn.edu.hust.kat.apigateway.config.GatewayI18nConfig;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+
+import java.util.Locale;
 
 // Handler global exception from api gateway
 @Component
@@ -30,26 +35,36 @@ public class GlobalExceptionHandler implements ErrorWebExceptionHandler {
             ServerWebExchange exchange,
             Throwable exception
     ) {
-        log.error("Đã có lỗi xảy ra {}", exception.toString());
         ServerHttpResponse response = exchange.getResponse();
 
         if (response.isCommitted()) {
+            log.error("Unhandled gateway exception after response commit", exception);
             return Mono.error(exception);
         }
 
+        Locale locale = GatewayI18nConfig.resolveLocale(exchange);
         HttpStatus statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-        StringBuilder message = new StringBuilder("Đã có lỗi xảy ra. Vui lòng thử lại sau");
+        String message = I18nMessages.msg(locale, "gateway.error.internal");
 
         if (exception instanceof ResponseStatusException responseStatusException) {
-            //Replace with the desired http code
             statusCode = HttpStatus.valueOf(responseStatusException.getStatusCode().value());
-
-            //Replace with the desired message
-            message.setLength(0);
-            message.append(responseStatusException.getMessage());
+            message = resolveResponseStatusMessage(locale, statusCode, responseStatusException);
         }
 
-        ApiResponse<String> error = ApiResponse.error(message.toString(), statusCode);
+        exchange.getAttributes().put(EcsLogFields.APP_API_CODE, statusCode.value());
+        exchange.getAttributes().put(EcsLogFields.APP_API_SUCCESS, false);
+
+        log.atError()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "web")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "gateway.request.error")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                .addKeyValue(EcsLogFields.APP_API_CODE, statusCode.value())
+                .addKeyValue(EcsLogFields.APP_API_SUCCESS, false)
+                .setCause(exception)
+                .log("Gateway request failed with apiCode={} for path={}",
+                        statusCode.value(), exchange.getRequest().getURI().getPath());
+
+        ApiResponse<String> error = ApiResponse.error(message, statusCode);
 
         response.setStatusCode(HttpStatus.OK);
         response.getHeaders()
@@ -68,5 +83,29 @@ public class GlobalExceptionHandler implements ErrorWebExceptionHandler {
         } catch (JsonProcessingException e) {
             return Mono.error(e);
         }
+    }
+
+    private String resolveResponseStatusMessage(
+            Locale locale,
+            HttpStatus statusCode,
+            ResponseStatusException exception
+    ) {
+        String reason = exception.getReason();
+        if (reason == null || reason.isBlank()) {
+            if (statusCode == HttpStatus.UNAUTHORIZED) {
+                return I18nMessages.msg(locale, "gateway.error.unauthorized");
+            }
+            if (statusCode == HttpStatus.TOO_MANY_REQUESTS) {
+                return I18nMessages.msg(locale, "gateway.error.too_many_requests");
+            }
+            return exception.getMessage();
+        }
+        if (statusCode == HttpStatus.UNAUTHORIZED && HttpStatus.UNAUTHORIZED.getReasonPhrase().equalsIgnoreCase(reason)) {
+            return I18nMessages.msg(locale, "gateway.error.unauthorized");
+        }
+        if (statusCode == HttpStatus.TOO_MANY_REQUESTS && HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase().equalsIgnoreCase(reason)) {
+            return I18nMessages.msg(locale, "gateway.error.too_many_requests");
+        }
+        return I18nMessages.msg(locale, reason);
     }
 }

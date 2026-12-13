@@ -12,6 +12,7 @@ import type {
 import { StarredView } from '@/app/components/StarredView'
 import { AuthProvider } from '@/app/context/AuthContext'
 import { NotificationProvider } from '@/app/context/NotificationContext'
+import { i18n } from '@/i18n'
 import { FileBrowserProvider } from '@/transfers/file-browser-provider'
 
 const MOCK_USER: UserResponse = {
@@ -93,7 +94,8 @@ function renderStarredView(
 }
 
 describe('StarredView with FileBrowser', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		await i18n.changeLanguage('vi')
 		localStorage.setItem('agentic_cloud_access_token', 'test-jwt')
 		localStorage.setItem('agentic_cloud_user', JSON.stringify(MOCK_USER))
 

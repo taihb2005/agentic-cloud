@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.request.CreateFolderRequest;
 import vn.edu.hust.kat.storageservice.dto.request.CreateRecursiveFolderRequest;
 import vn.edu.hust.kat.storageservice.dto.response.NodeResponse;
@@ -42,7 +43,7 @@ public class FsNodeFolderController {
         NodeResponse nodeResponse = fsNodeFolderService.createFolder(userId, request.getParentId(), request.getName());
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Tạo thư mục thành công", nodeResponse));
+                .body(ApiResponse.success(I18nMessages.msg("storage.folder.create_success"), nodeResponse));
     }
 
     @PostMapping("/recursive")
@@ -63,7 +64,7 @@ public class FsNodeFolderController {
         );
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Tạo thư mục đệ quy thành công", response));
+                .body(ApiResponse.success(I18nMessages.msg("storage.folder.create_recursive_success"), response));
     }
 
 }

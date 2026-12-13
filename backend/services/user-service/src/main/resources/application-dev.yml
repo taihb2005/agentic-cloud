@@ -28,7 +28,7 @@ server:
 
 logging:
   level:
-    vn.edu.hust.kat.authservice: DEBUG
+    vn.edu.hust.kat.userservice: DEBUG
     org.springframework.security: DEBUG
 
 app:

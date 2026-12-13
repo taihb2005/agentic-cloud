@@ -1,0 +1,34 @@
+{
+	"code": {
+		"contentsAria": "{{name}} contents",
+		"livePreviewAria": "{{name}} live preview",
+		"previewAlt": "{{name}} preview",
+		"previewTitle": "{{name}} preview",
+		"format": "Format",
+		"invalidJson": "Invalid JSON: {{message}}. Fix it to save."
+	},
+	"richText": {
+		"toolbarAria": "Formatting",
+		"bold": "Bold",
+		"italic": "Italic",
+		"heading": "Heading",
+		"bullets": "Bulleted list",
+		"numbers": "Numbered list",
+		"link": "Link",
+		"code": "Code",
+		"linkUrlAria": "Link URL",
+		"addLink": "Add link"
+	},
+	"spreadsheet": {
+		"insertRowAbove": "Insert row above",
+		"insertRowBelow": "Insert row below",
+		"deleteRow": "Delete row",
+		"insertColumnLeft": "Insert column left",
+		"insertColumnRight": "Insert column right",
+		"deleteColumn": "Delete column"
+	},
+	"xlsx": {
+		"loading": "Loading workbook…",
+		"saveWarning": "Formatting, formulas and charts are lost when saving."
+	}
+}

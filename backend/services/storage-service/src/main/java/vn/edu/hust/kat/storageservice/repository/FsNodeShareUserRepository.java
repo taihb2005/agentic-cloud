@@ -70,10 +70,15 @@ public interface FsNodeShareUserRepository extends JpaRepository<FsNodeShareUser
           AND (s IS NULL OR (
               s.status = vn.edu.hust.kat.storageservice.entity.FsShare.ShareStatus.ACTIVE
               AND (s.expiresAt IS NULL OR s.expiresAt > CURRENT_TIMESTAMP)
+              AND (s.isPublic IS NULL OR s.isPublic = false)
+              AND s.shareMode IN (
+                  vn.edu.hust.kat.storageservice.entity.FsShare.ShareMode.USER_GROUP,
+                  vn.edu.hust.kat.storageservice.entity.FsShare.ShareMode.GROUP
+              )
           ))
           AND (:isFolder IS NULL OR n.isFolder = :isFolder)
           AND (:permissionCode IS NULL OR p.code = :permissionCode)
-          AND (:name IS NULL OR LOWER(n.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:name IS NULL OR :name = '' OR LOWER(n.name) LIKE LOWER(CONCAT('%', CAST(:name AS string), '%')))
         """,
         countQuery = """
         SELECT COUNT(su) FROM FsNodeShareUser su
@@ -86,10 +91,15 @@ public interface FsNodeShareUserRepository extends JpaRepository<FsNodeShareUser
           AND (s IS NULL OR (
               s.status = vn.edu.hust.kat.storageservice.entity.FsShare.ShareStatus.ACTIVE
               AND (s.expiresAt IS NULL OR s.expiresAt > CURRENT_TIMESTAMP)
+              AND (s.isPublic IS NULL OR s.isPublic = false)
+              AND s.shareMode IN (
+                  vn.edu.hust.kat.storageservice.entity.FsShare.ShareMode.USER_GROUP,
+                  vn.edu.hust.kat.storageservice.entity.FsShare.ShareMode.GROUP
+              )
           ))
           AND (:isFolder IS NULL OR n.isFolder = :isFolder)
           AND (:permissionCode IS NULL OR p.code = :permissionCode)
-          AND (:name IS NULL OR LOWER(n.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:name IS NULL OR :name = '' OR LOWER(n.name) LIKE LOWER(CONCAT('%', CAST(:name AS string), '%')))
         """)
     Page<FsNodeShareUser> findSharedWithMe(
             @Param("userId") UUID userId,

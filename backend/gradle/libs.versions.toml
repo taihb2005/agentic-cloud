@@ -31,6 +31,10 @@ langchain4j = "1.24.1"
 langchain4j-beta34 = "1.24.1-beta34"
 gson = "2.11.0"
 
+elastic = "1.7.0"
+javaagent = "2.33.1"
+opentelemetry = "1.67.0"
+
 
 # =============================================================================
 [libraries]
@@ -56,6 +60,7 @@ langchain4j = { module = "dev.langchain4j:langchain4j", version.ref = "langchain
 langchain4j-open-ai = { module = "dev.langchain4j:langchain4j-open-ai", version.ref = "langchain4j" }
 langchain4j-pgvector = { module = "dev.langchain4j:langchain4j-pgvector", version.ref = "langchain4j-beta34" }
 langchain4j-skills = { module = "dev.langchain4j:langchain4j-skills", version.ref = "langchain4j-beta34" }
+langchain4j-http-client = { module = "dev.langchain4j:langchain4j-http-client-jdk", version.ref = "langchain4j" }
 
 # ── Spring gRPC (native in Spring Boot 4.1) ─────────────────────────────────
 spring-boot-starter-grpc-server = { module = "org.springframework.boot:spring-boot-starter-grpc-server" }
@@ -67,6 +72,10 @@ spring-security-test = { module = "org.springframework.security:spring-security-
 
 # ── Spring Cloud ─────────────────────────────────────────────────────────────
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
+
+# ── Logger ─────────────────────────────────────────────────────────────
+logback-ecs-encoder = { module = "co.elastic.logging:logback-ecs-encoder", version.ref = "elastic"}
+io-opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry"}
 
 # ── gRPC / Protobuf ─────────────────────────────────────────────────────────
 grpc-bom = { module = "io.grpc:grpc-bom", version.ref = "grpc" }

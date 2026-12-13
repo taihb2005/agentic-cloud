@@ -10,6 +10,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import vn.edu.hust.kat.common.kafka.event.BaseEvent;
 import vn.edu.hust.kat.common.kafka.payload.UserDeletedPayload;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.LogMasker;
 import vn.edu.hust.kat.storageservice.service.StorageUserService;
 
 import java.util.UUID;
@@ -27,7 +29,7 @@ public class UserDeletedConsumer {
             groupId = "storage-service-group"
     )
     public void consume(String message) {
-        log.info("Nhận được message từ Kafka topic 'user.events.user-deleted': {}", message);
+        log.debug("Received Kafka message on topic user.events.user-deleted");
         try {
             JsonNode jsonNode = jsonMapper.readTree(message);
             String eventType = jsonNode.has("eventType")
@@ -39,19 +41,40 @@ public class UserDeletedConsumer {
                     BaseEvent<UserDeletedPayload> event = parseFromString(message, UserDeletedPayload.class);
 
                     UserDeletedPayload payload = event.getPayload();
-                    log.info("Đang xử lý USER_DELETED event (hard delete) cho user_id: {}, email: {}",
-                            payload.getId(), payload.getEmail());
-
                     UUID userId = UUID.fromString(payload.getId());
                     storageUserService.deleteUserStorage(userId);
-                    log.info("Đã hoàn tất xóa cứng toàn bộ dữ liệu cloud cho user_id: {}", userId);
+                    log.atInfo()
+                            .addMarker(EcsLogFields.MARKER_AUDIT)
+                            .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.hard_delete")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                            .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                            .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, "storage-service-group")
+                            .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, event.getEventId())
+                            .addKeyValue(EcsLogFields.MESSAGING_EVENT_TYPE, eventType)
+                            .addKeyValue(EcsLogFields.USER_ID, payload.getId())
+                            .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(payload.getEmail()))
+                            .log("Completed hard delete of storage workspace for user {}", userId);
                 }
 
-                default -> log.warn("Bỏ qua event type không được hỗ trợ trên topic user-deleted: {}", eventType);
+                default -> log.atWarn()
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.hard_delete")
+                        .addKeyValue(EcsLogFields.MESSAGING_EVENT_TYPE, eventType)
+                        .log("Ignored unsupported eventType={} on user-deleted topic", eventType);
             }
 
         } catch (Exception e) {
-            log.error("Lỗi khi xử lý message xóa user từ Kafka: {}", message, e);
+            log.atError()
+                    .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.workspace.hard_delete")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                    .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, "storage-service-group")
+                    .setCause(e)
+                    .log("Failed to process user-deleted Kafka event");
         }
     }
 

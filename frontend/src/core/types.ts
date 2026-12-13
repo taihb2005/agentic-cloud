@@ -34,6 +34,17 @@ export type MultipartUploadPart = {
 	etag: string
 }
 
+export type FileBrowserMovedItemRename = {
+	fromPath: string
+	toPath: string
+	originalName: string
+	name: string
+}
+
+export type FileBrowserMoveResult = {
+	renamed?: FileBrowserMovedItemRename[]
+}
+
 export type FileBrowserAdapter<TMetadata = unknown> = {
 	list(path: string, opts?: FileBrowserListOptions): Promise<FileBrowserListResult<TMetadata>>
 	createFolder?(path: string): Promise<FileNode<TMetadata>>
@@ -42,12 +53,22 @@ export type FileBrowserAdapter<TMetadata = unknown> = {
 	upload(path: string, file: File, opts?: FileBrowserUploadOptions): Promise<FileNode<TMetadata>>
 
 	rename?(path: string, newName: string): Promise<FileNode<TMetadata>>
-	move?(from: string[], toDir: string): Promise<void>
+	move?(from: string[], toDir: string): Promise<void | FileBrowserMoveResult>
 	copy?(from: string[], toDir: string): Promise<void>
 	stat?(path: string): Promise<FileNode<TMetadata>>
 	exists?(paths: string[]): Promise<Record<string, boolean>>
 
-	createMultipartUpload?(path: string, size: number): Promise<{ uploadId: string; partSize: number }>
+	shouldUseMultipart?(size: number): boolean
+	createMultipartUpload?(
+		path: string,
+		size: number,
+		opts?: { file?: File; onConflict?: FileBrowserUploadOptions['onConflict'] }
+	): Promise<{
+		uploadId: string
+		partSize: number
+		completedParts?: MultipartUploadPart[]
+		instantNode?: FileNode<TMetadata>
+	}>
 	uploadPart?(args: {
 		uploadId: string
 		partNumber: number

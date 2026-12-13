@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vn.edu.hust.kat.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.controller.FsNodeShareController;
 
 import java.util.Map;
@@ -20,13 +21,13 @@ public class NodeShareExceptionHandler {
             DuplicateResourceException ex) {
 
         return ResponseEntity.ok()
-                .body(ApiResponse.error(ex.getMessage(), HttpStatus.CONFLICT));
+                .body(ApiResponse.error(ex.resolveLocalizedMessage(), HttpStatus.CONFLICT));
     }
 
     @ExceptionHandler
     public ResponseEntity<ApiResponse<Map<String, String>>> handleAccessDeniedException(
             AccessDeniedException ex) {
         return ResponseEntity.ok()
-                .body(ApiResponse.error(ex.getMessage(), HttpStatus.FORBIDDEN));
+                .body(ApiResponse.error(I18nMessages.msg(ex.getMessage()), HttpStatus.FORBIDDEN));
     }
 }

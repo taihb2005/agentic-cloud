@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.response.EffectiveAccessResponse;
 import vn.edu.hust.kat.storageservice.dto.response.PagedResponse;
 import vn.edu.hust.kat.storageservice.dto.response.SharedWithMeNodeResponse;
@@ -54,7 +55,7 @@ public class SharedNodesController {
                 size,
                 sort
         );
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách chia sẻ thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.share.shared_with_me_success"), response));
     }
 
     @GetMapping({"/{id}/access", "/access/{id}"})

@@ -38,19 +38,22 @@ WORKDIR /app
 RUN groupadd --system appgroup \
     && useradd --system --gid appgroup appuser \
     && mkdir -p /var/log/api-gateway \
-    && touch /var/log/api-gateway/app.log \
     && chown -R appuser:appgroup /var/log/api-gateway \
-    && chmod 664 /var/log/api-gateway/app.log
+    && chmod 775 /var/log/api-gateway
 
 COPY --from=builder \
     /app/api-gateway/build/libs/*.jar \
     ./app.jar
 
-RUN chown appuser:appgroup /app/app.jar
+COPY --from=builder \
+    /app/api-gateway/build/agent/opentelemetry-javaagent.jar \
+    ./opentelemetry-javaagent.jar
+
+RUN chown appuser:appgroup /app/app.jar /app/opentelemetry-javaagent.jar
 
 USER appuser
 
 
-EXPOSE 8080
+EXPOSE 8089
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-javaagent:/app/opentelemetry-javaagent.jar", "-Dotel.instrumentation.common.logging.trace-id=trace.id", "-Dotel.instrumentation.common.logging.span-id=span.id", "-Dotel.instrumentation.common.logging.trace-flags=trace.flags", "-Dotel.logs.exporter=none", "-Duser.timezone=Asia/Ho_Chi_Minh", "-jar", "app.jar"]

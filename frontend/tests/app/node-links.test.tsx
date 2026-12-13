@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { AgenticCloudStorageAdapter } from '@/adapters/agentic-cloud/agentic-adapter'
 import { ApiClient } from '@/adapters/agentic-cloud/api-client'
 import type { NodeResponse } from '@/adapters/agentic-cloud/types'
@@ -11,8 +11,13 @@ import { NotificationProvider } from '@/app/context/NotificationContext'
 import { FileView } from '@/components/file-view'
 import { imagePreviewer } from '@/components/file-plugins'
 import type { FileBrowserAdapter } from '@/core/types'
+import { i18n } from '@/i18n'
 
 describe('Unified node links', () => {
+	beforeEach(async () => {
+		await i18n.changeLanguage('vi')
+	})
+
 	test('AgenticCloudStorageAdapter.resolveNodeById populates ancestor cache and returns paths', async () => {
 		const client = new ApiClient('http://localhost:8089')
 		vi.spyOn(client, 'getMe').mockResolvedValue({

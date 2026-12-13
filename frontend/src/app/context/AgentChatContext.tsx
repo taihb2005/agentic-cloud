@@ -7,6 +7,7 @@ import type {
 } from '../../adapters/agentic-cloud/types'
 import { useAuth } from './AuthContext'
 import { useNotification } from './NotificationContext'
+import { i18n } from '../../i18n'
 
 export type ProposalDecisionStatus = 'PENDING' | 'SUBMITTING' | 'APPROVED' | 'REJECTED'
 
@@ -60,7 +61,7 @@ export type AgentChatContextType = {
 
 const AgentChatContext = createContext<AgentChatContextType | undefined>(undefined)
 
-const CONTEXT_PREFIX_REGEX = /^\[Thư mục hiện tại:\s*([^\]]+)\]\n([\s\S]*)$/
+const CONTEXT_PREFIX_REGEX = /^\[(?:Thư mục hiện tại|Current folder):\s*([^\]]+)\]\r?\n([\s\S]*)$/
 
 function generateRequestId(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -232,7 +233,7 @@ export const AgentChatProvider: React.FC<{
 				hasLoadedConversationsRef.current = true
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Không thể tải danh sách hội thoại'
+			const msg = err instanceof Error ? err.message : i18n.t('agent:context.loadConversationsError')
 			showToast({ type: 'error', message: msg })
 		} finally {
 			setIsLoadingConversations(false)
@@ -257,10 +258,10 @@ export const AgentChatProvider: React.FC<{
 					setMessages(mapBackendMessages(res.data.messages || []))
 					setAuditActions(res.data.audit_actions || [])
 				} else {
-					throw new Error(res.message || 'Không thể tải nội dung hội thoại')
+					throw new Error(res.message || i18n.t('agent:context.loadDetailError'))
 				}
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Không thể tải nội dung hội thoại'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.loadDetailError')
 				setError(msg)
 				showToast({ type: 'error', message: msg })
 			} finally {
@@ -286,12 +287,12 @@ export const AgentChatProvider: React.FC<{
 				const res = await client.updateConversation(conversationId, { title: trimmed })
 				if (res.success && res.data) {
 					setConversations((prev) => prev.map((conv) => (conv.id === conversationId ? res.data : conv)))
-					showToast({ type: 'success', message: 'Đã đổi tên hội thoại' })
+					showToast({ type: 'success', message: i18n.t('agent:context.renameSuccess') })
 				} else {
-					throw new Error(res.message || 'Không thể đổi tên hội thoại')
+					throw new Error(res.message || i18n.t('agent:context.renameError'))
 				}
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Không thể đổi tên hội thoại'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.renameError')
 				showToast({ type: 'error', message: msg })
 			}
 		},
@@ -301,11 +302,11 @@ export const AgentChatProvider: React.FC<{
 	const deleteConversation = useCallback(
 		async (conversationId: string) => {
 			const confirmed = await confirm({
-				title: 'Xóa hội thoại',
-				message: 'Bạn có chắc chắn muốn xóa cuộc hội thoại này? Thao tác này không thể hoàn tác.',
+				title: i18n.t('agent:context.deleteConfirmTitle'),
+				message: i18n.t('agent:context.deleteConfirmMessage'),
 				type: 'danger',
-				confirmText: 'Xóa hội thoại',
-				cancelText: 'Hủy'
+				confirmText: i18n.t('agent:context.deleteConfirmButton'),
+				cancelText: i18n.t('common:actions.cancel')
 			})
 			if (!confirmed) return
 
@@ -316,12 +317,12 @@ export const AgentChatProvider: React.FC<{
 					if (activeConversationIdRef.current === conversationId) {
 						startNewConversation()
 					}
-					showToast({ type: 'success', message: 'Đã xóa hội thoại' })
+					showToast({ type: 'success', message: i18n.t('agent:context.deleteSuccess') })
 				} else {
-					throw new Error(res.message || 'Không thể xóa hội thoại')
+					throw new Error(res.message || i18n.t('agent:context.deleteError'))
 				}
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Không thể xóa hội thoại'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.deleteError')
 				showToast({ type: 'error', message: msg })
 			}
 		},
@@ -334,7 +335,9 @@ export const AgentChatProvider: React.FC<{
 			if (!trimmed || isSendingRef.current) return
 
 			const shouldAttachPath = Boolean(options?.includeCurrentPath && currentPath && currentPath !== '/')
-			const payloadMessage = shouldAttachPath ? `[Thư mục hiện tại: ${currentPath}]\n${trimmed}` : trimmed
+			const payloadMessage = shouldAttachPath
+				? `${i18n.t('agent:contextPrefix', { path: currentPath })}\n${trimmed}`
+				: trimmed
 
 			const optimisticUserMsg: AgentUIMessage = {
 				id: `temp-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -370,7 +373,7 @@ export const AgentChatProvider: React.FC<{
 				)
 
 				if (!res.success || !res.data) {
-					throw new Error(res.message || res.error || 'Agent không phản hồi')
+					throw new Error(res.message || res.error || i18n.t('agent:context.noResponseError'))
 				}
 
 				const data = res.data
@@ -382,7 +385,7 @@ export const AgentChatProvider: React.FC<{
 				}
 
 				if (data.cancelled) {
-					const cancelNotice = data.reply || 'Đã hủy thực thi theo yêu cầu của bạn.'
+					const cancelNotice = data.reply || i18n.t('agent:context.cancelledNotice')
 					const cancelledMsg: AgentUIMessage = {
 						id: `cancelled-${data.turn_id || Date.now()}`,
 						turnId: data.turn_id ?? null,
@@ -453,7 +456,7 @@ export const AgentChatProvider: React.FC<{
 				}
 			} catch (err: unknown) {
 				if (isAbortError(err) || isCancelRequestedRef.current) {
-					const cancelNotice = 'Đã hủy thực thi theo yêu cầu của bạn.'
+					const cancelNotice = i18n.t('agent:context.cancelledNotice')
 					setMessages((prev) => [
 						...prev,
 						{
@@ -468,7 +471,7 @@ export const AgentChatProvider: React.FC<{
 					return
 				}
 
-				const msg = err instanceof Error ? err.message : 'Đã xảy ra lỗi khi gửi tin nhắn cho Agent'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.sendError')
 				setError(msg)
 				setMessages((prev) => [
 					...prev,
@@ -539,26 +542,26 @@ export const AgentChatProvider: React.FC<{
 				})
 
 				if (!res.success || !res.data) {
-					throw new Error(res.message || 'Không thể xác nhận thao tác')
+					throw new Error(res.message || i18n.t('agent:context.confirmError'))
 				}
 
 				if (!approved) {
 					setProposalStatuses((prev) => ({ ...prev, [proposalId]: 'REJECTED' }))
-					showToast({ type: 'info', message: res.data.message || 'Đã từ chối thao tác nhạy cảm' })
+					showToast({ type: 'info', message: res.data.message || i18n.t('agent:context.rejectedNotice') })
 					return
 				}
 
 				setProposalStatuses((prev) => ({ ...prev, [proposalId]: 'APPROVED' }))
-				showToast({ type: 'success', message: 'Đã xác nhận thao tác. Đang yêu cầu Agent thực thi...' })
+				showToast({ type: 'success', message: i18n.t('agent:context.approvedNotice') })
 
 				if (res.data.confirmation_token) {
-					await sendMessage('Tôi đã xác nhận thực thi hành động này.', {
+					await sendMessage(i18n.t('agent:confirmationMessage'), {
 						confirmationToken: res.data.confirmation_token
 					})
 				}
 			} catch (err: unknown) {
 				setProposalStatuses((prev) => ({ ...prev, [proposalId]: 'PENDING' }))
-				const msg = err instanceof Error ? err.message : 'Không thể xử lý xác nhận thao tác'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.confirmProcessError')
 				showToast({ type: 'error', message: msg })
 			}
 		},
@@ -576,7 +579,7 @@ export const AgentChatProvider: React.FC<{
 			try {
 				const res = await client.undoAgentAction(auditLogId)
 				if (!res.success || !res.data) {
-					throw new Error(res.message || 'Không thể hoàn tác hành động')
+					throw new Error(res.message || i18n.t('agent:context.undoError'))
 				}
 				const result = res.data
 				setAuditActions((prev) =>
@@ -590,10 +593,10 @@ export const AgentChatProvider: React.FC<{
 							: item
 					)
 				)
-				showToast({ type: 'success', message: result.message || 'Đã hoàn tác hành động thành công' })
+				showToast({ type: 'success', message: result.message || i18n.t('agent:context.undoSuccess') })
 				onStorageMutated?.()
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Không thể hoàn tác hành động'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.undoError')
 				showToast({ type: 'error', message: msg })
 			} finally {
 				setUndoingIds((prev) => {
@@ -613,12 +616,11 @@ export const AgentChatProvider: React.FC<{
 
 			if (rewind) {
 				const confirmed = await confirm({
-					title: 'Hoàn tác cả lượt hội thoại',
-					message:
-						'Thao tác này sẽ hoàn tác toàn bộ thay đổi trong lượt này và đưa cuộc hội thoại trở lại trước lượt đó. Bạn có muốn tiếp tục?',
+					title: i18n.t('agent:context.undoTurnConfirmTitle'),
+					message: i18n.t('agent:context.undoTurnConfirmMessage'),
 					type: 'warning',
-					confirmText: 'Hoàn tác cả lượt',
-					cancelText: 'Hủy'
+					confirmText: i18n.t('agent:context.undoTurnConfirmButton'),
+					cancelText: i18n.t('common:actions.cancel')
 				})
 				if (!confirmed) return
 			}
@@ -632,16 +634,16 @@ export const AgentChatProvider: React.FC<{
 			try {
 				const res = await client.undoAgentTurn(convId, turnId, rewind)
 				if (!res.success || !res.data) {
-					throw new Error(res.message || 'Không thể hoàn tác lượt hội thoại')
+					throw new Error(res.message || i18n.t('agent:context.undoTurnError'))
 				}
 				showToast({
 					type: res.data.failed_count > 0 ? 'warning' : 'success',
-					message: res.data.message || 'Đã hoàn tác lượt hội thoại'
+					message: res.data.message || i18n.t('agent:context.undoTurnSuccess')
 				})
 				await selectConversation(convId)
 				onStorageMutated?.()
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : 'Không thể hoàn tác lượt hội thoại'
+				const msg = err instanceof Error ? err.message : i18n.t('agent:context.undoTurnError')
 				showToast({ type: 'error', message: msg })
 			} finally {
 				setUndoingIds((prev) => {

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.request.InitUserStorageRequest;
 import vn.edu.hust.kat.storageservice.dto.response.UserQuotaResponse;
 import vn.edu.hust.kat.storageservice.dto.response.UserStorageResponse;
@@ -43,7 +44,7 @@ public class StorageUserController {
 
         UserQuotaResponse response = quotaService.getUserQuota(id);
 
-        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.get_info_success"), response));
     }
 
     @GetMapping("/storage/{id}")
@@ -56,7 +57,7 @@ public class StorageUserController {
 
         UserStorageResponse response = storageUserService.getUserStorage(id);
 
-        return ResponseEntity.ok(ApiResponse.success("Lấy thông tin thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.get_info_success"), response));
     }
 
     @PostMapping("/init")
@@ -70,8 +71,8 @@ public class StorageUserController {
         HttpStatus status = storageUserService.isUserNew(request.getUserId()) ? HttpStatus.CREATED : HttpStatus.OK;
 
         String message = storageUserService.isUserNew(request.getUserId())
-                ? "Khởi tạo không gian lưu trữ và cây dữ liệu thành công"
-                : "Không gian lưu trữ của người dùng đã tồn tại";
+                ? I18nMessages.msg("storage.user.init_success")
+                : I18nMessages.msg("storage.user.already_exists");
 
         return ResponseEntity.status(HttpStatus.OK)
                 .body(ApiResponse.success(message, response, status));

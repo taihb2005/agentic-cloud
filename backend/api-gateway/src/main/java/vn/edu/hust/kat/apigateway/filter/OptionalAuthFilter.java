@@ -11,6 +11,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import vn.edu.hust.kat.apigateway.grpc.ApiGatewayClient;
 import vn.edu.hust.kat.apigateway.util.JwtUtil;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.proto.gateway.v1.FindUserResponse;
 
 import java.util.List;
@@ -57,6 +58,8 @@ public class OptionalAuthFilter implements GatewayFilter {
                         @SuppressWarnings("unchecked")
                         List<String> roles = claims.get("roles", List.class);
                         String rolesHeader = (roles != null) ? String.join(",", roles) : "";
+
+                        exchange.getAttributes().put(EcsLogFields.USER_ID, fResponse.getUserId());
 
                         ServerHttpRequest authenticatedRequest = request.mutate()
                                 .headers(headers -> {

@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react'
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useId } from 'react'
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '../../i18n'
 
 export interface ToastItem {
 	id: string
@@ -15,6 +17,7 @@ export interface ConfirmOptions {
 	confirmText?: string
 	cancelText?: string
 	type?: 'danger' | 'warning' | 'info'
+	icon?: React.ReactNode
 }
 
 interface NotificationContextType {
@@ -33,6 +36,7 @@ const ToastCard: React.FC<{
 	toast: ToastItem
 	onDismiss: (id: string) => void
 }> = ({ toast, onDismiss }) => {
+	const { t } = useTranslation('app', { i18n })
 	const [progress, setProgress] = React.useState(100)
 
 	React.useEffect(() => {
@@ -76,18 +80,20 @@ const ToastCard: React.FC<{
 			icon: <AlertTriangle className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
 		},
 		info: {
-			border: 'border-indigo-200 dark:border-indigo-800/60',
-			bg: 'bg-indigo-50/95 dark:bg-indigo-950/90',
-			text: 'text-indigo-900 dark:text-indigo-100',
-			subtext: 'text-indigo-700 dark:text-indigo-300',
-			bar: 'bg-indigo-500',
-			icon: <Info className="size-5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+			border: 'border-[var(--fb-border)]',
+			bg: 'bg-[var(--fb-surface)]',
+			text: 'text-[var(--fb-text)]',
+			subtext: 'text-[var(--fb-muted)]',
+			bar: 'bg-[var(--fb-accent)]',
+			icon: <Info className="size-5 shrink-0 text-[var(--fb-accent)]" />
 		}
 	}[toast.type]
 
 	return (
 		<div
-			className={`pointer-events-auto relative flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 ${config.bg} ${config.border}`}
+			role={toast.type === 'error' ? 'alert' : 'status'}
+			aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
+			className={`fb-toast-animate pointer-events-auto relative flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ${config.bg} ${config.border}`}
 			style={{
 				animation: 'slideInFromLeft 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards'
 			}}
@@ -101,8 +107,9 @@ const ToastCard: React.FC<{
 				<button
 					type="button"
 					onClick={() => onDismiss(toast.id)}
-					className="rounded-lg p-1 text-gray-400 hover:bg-black/5 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200 transition"
-					title="Đóng thông báo"
+					aria-label={t('notifications.closeToast')}
+					title={t('notifications.closeToast')}
+					className="rounded-lg p-1 text-[var(--fb-muted)] transition-colors hover:bg-black/5 hover:text-[var(--fb-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] dark:hover:bg-white/10"
 				>
 					<X className="size-3.5" />
 				</button>
@@ -111,7 +118,7 @@ const ToastCard: React.FC<{
 			{/* Thanh chạy đếm ngược (Progress countdown bar) */}
 			<div className="h-1 w-full bg-black/5 dark:bg-white/10">
 				<div
-					className={`h-full transition-all duration-[25ms] ease-linear ${config.bar}`}
+					className={`h-full transition-[width] duration-[25ms] ease-linear ${config.bar}`}
 					style={{ width: `${progress}%` }}
 				/>
 			</div>
@@ -120,6 +127,7 @@ const ToastCard: React.FC<{
 }
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+	const { t } = useTranslation('common', { i18n })
 	const [toasts, setToasts] = useState<ToastItem[]>([])
 	const [confirmState, setConfirmState] = useState<{
 		isOpen: boolean
@@ -128,6 +136,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 	} | null>(null)
 
 	const toastIdSeq = useRef(0)
+	const dialogRef = useRef<HTMLDialogElement>(null)
+	const confirmTitleId = useId()
+	const confirmDescId = useId()
 
 	const showToast = useCallback(
 		({
@@ -160,20 +171,55 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
 	const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
 		return new Promise((resolve) => {
-			setConfirmState({
-				isOpen: true,
-				options,
-				resolve
+			setConfirmState((prev) => {
+				if (prev) {
+					prev.resolve(false)
+				}
+				return {
+					isOpen: true,
+					options,
+					resolve
+				}
 			})
 		})
 	}, [])
 
-	const handleConfirmAction = (accepted: boolean) => {
-		if (confirmState) {
-			confirmState.resolve(accepted)
-			setConfirmState(null)
+	const handleConfirmAction = useCallback((accepted: boolean) => {
+		setConfirmState((prev) => {
+			if (prev) {
+				prev.resolve(accepted)
+			}
+			return null
+		})
+	}, [])
+
+	useEffect(() => {
+		const dialog = dialogRef.current
+		if (!dialog) return
+
+		if (confirmState?.isOpen) {
+			if (typeof dialog.showModal === 'function') {
+				if (!dialog.open) {
+					dialog.showModal()
+				}
+			} else {
+				dialog.setAttribute('open', '')
+			}
+
+			const handleKeyDown = (e: KeyboardEvent) => {
+				if (e.key === 'Escape') {
+					e.preventDefault()
+					handleConfirmAction(false)
+				}
+			}
+			window.addEventListener('keydown', handleKeyDown)
+			return () => window.removeEventListener('keydown', handleKeyDown)
+		} else if (typeof dialog.close === 'function' && dialog.open) {
+			dialog.close()
+		} else {
+			dialog.removeAttribute('open')
 		}
-	}
+	}, [confirmState?.isOpen, handleConfirmAction])
 
 	return (
 		<NotificationContext.Provider value={{ showToast, confirm }}>
@@ -201,6 +247,12 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 						transform: scale(1);
 					}
 				}
+				@media (prefers-reduced-motion: reduce) {
+					.fb-toast-animate,
+					.fb-modal-animate {
+						animation: none !important;
+					}
+				}
 			`}</style>
 
 			{/* Top-Left Snackbar Container */}
@@ -212,39 +264,50 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
 			{/* Confirm Popup Modal */}
 			{confirmState?.isOpen && (
-				<div
-					className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-					onClick={() => handleConfirmAction(false)}
+				<dialog
+					ref={dialogRef}
+					aria-modal="true"
+					aria-labelledby={confirmTitleId}
+					aria-describedby={confirmDescId}
+					onCancel={(e) => {
+						e.preventDefault()
+						handleConfirmAction(false)
+					}}
+					onClick={(e) => {
+						if (e.target === e.currentTarget) {
+							handleConfirmAction(false)
+						}
+					}}
+					className="fb-modal-animate fixed inset-0 z-[10000] m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-0 text-[var(--fb-text)] shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-xs"
+					style={{ animation: 'fadeInModal 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
 				>
-					<div
-						className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-neutral-800 dark:bg-neutral-900"
-						style={{ animation: 'fadeInModal 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards' }}
-						onClick={(e) => e.stopPropagation()}
-					>
+					<div className="p-6">
 						<div className="flex items-start gap-4">
 							<div
+								aria-hidden="true"
 								className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
 									confirmState.options.type === 'danger'
-										? 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400'
+										? 'bg-[var(--fb-danger-soft)] text-[var(--fb-danger)]'
 										: confirmState.options.type === 'warning'
-											? 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400'
-											: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400'
+											? 'bg-[var(--fb-warn-soft)] text-[var(--fb-warn)]'
+											: 'bg-[var(--fb-accent-soft)] text-[var(--fb-accent)]'
 								}`}
 							>
-								{confirmState.options.type === 'danger' ? (
-									<AlertCircle className="size-6" />
-								) : confirmState.options.type === 'warning' ? (
-									<AlertTriangle className="size-6" />
-								) : (
-									<Info className="size-6" />
-								)}
+								{confirmState.options.icon ??
+									(confirmState.options.type === 'danger' ? (
+										<AlertCircle className="size-6" />
+									) : confirmState.options.type === 'warning' ? (
+										<AlertTriangle className="size-6" />
+									) : (
+										<Info className="size-6" />
+									))}
 							</div>
 
-							<div className="flex-1">
-								<h3 className="text-base font-bold text-gray-900 dark:text-white">
-									{confirmState.options.title || 'Xác nhận hành động'}
+							<div className="min-w-0 flex-1">
+								<h3 id={confirmTitleId} className="text-base font-bold text-[var(--fb-text)]">
+									{confirmState.options.title || t('actions.confirmAction')}
 								</h3>
-								<p className="mt-1.5 text-xs text-gray-500 leading-relaxed dark:text-neutral-400">
+								<p id={confirmDescId} className="mt-1.5 text-sm leading-relaxed text-[var(--fb-muted)]">
 									{confirmState.options.message}
 								</p>
 							</div>
@@ -254,27 +317,27 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 							<button
 								type="button"
 								onClick={() => handleConfirmAction(false)}
-								className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 transition"
+								className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 py-2 text-sm font-semibold text-[var(--fb-text)] transition-colors hover:bg-[var(--fb-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)]"
 							>
-								{confirmState.options.cancelText || 'Hủy bỏ'}
+								{confirmState.options.cancelText || t('actions.cancelAction')}
 							</button>
 							<button
 								type="button"
 								autoFocus
 								onClick={() => handleConfirmAction(true)}
-								className={`rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-md transition ${
+								className={`rounded-xl px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
 									confirmState.options.type === 'danger'
-										? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
+										? 'bg-rose-600 hover:bg-rose-700 focus-visible:outline-rose-600'
 										: confirmState.options.type === 'warning'
-											? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/20'
-											: 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/20'
+											? 'bg-amber-600 hover:bg-amber-700 focus-visible:outline-amber-600'
+											: 'bg-[var(--fb-accent)] hover:bg-[var(--fb-accent-hover)] focus-visible:outline-[var(--fb-accent)]'
 								}`}
 							>
-								{confirmState.options.confirmText || 'Xác nhận'}
+								{confirmState.options.confirmText || t('actions.confirm')}
 							</button>
 						</div>
 					</div>
-				</div>
+				</dialog>
 			)}
 		</NotificationContext.Provider>
 	)

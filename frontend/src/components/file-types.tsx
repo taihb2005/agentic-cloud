@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { FileNode } from '../core/types'
+import { i18n } from '../i18n'
 
 export type FileBrowserFileCategory =
 	| 'folder'
@@ -118,40 +119,25 @@ const TEXT_MIME_TYPES = new Set([
 	'image/svg+xml'
 ])
 
-const TYPE_LABELS: Record<string, string> = {
-	pdf: 'Tài liệu PDF',
-	doc: 'Tài liệu Word',
-	docx: 'Tài liệu Word',
-	xls: 'Bảng tính Excel',
-	xlsx: 'Bảng tính Excel',
-	ppt: 'Bản trình bày PowerPoint',
-	pptx: 'Bản trình bày PowerPoint',
-	csv: 'Bảng tính CSV',
-	tsv: 'Bảng tính TSV',
-	md: 'Tài liệu Markdown',
-	markdown: 'Tài liệu Markdown',
-	txt: 'Văn bản thuần',
-	json: 'Tệp JSON',
-	html: 'Trang HTML',
-	htm: 'Trang HTML',
-	svg: 'Hình ảnh SVG',
-	zip: 'Tệp nén ZIP'
-}
-
-const CATEGORY_LABELS: Record<FileBrowserFileCategory, string> = {
-	folder: 'Thư mục',
-	pdf: 'Tài liệu PDF',
-	image: 'Hình ảnh',
-	video: 'Video',
-	audio: 'Âm thanh',
-	archive: 'Tệp nén',
-	spreadsheet: 'Bảng tính',
-	presentation: 'Bản trình bày',
-	document: 'Tài liệu',
-	code: 'Mã nguồn',
-	text: 'Văn bản',
-	other: 'Tệp tin'
-}
+const KNOWN_EXTENSION_LABEL_KEYS = new Set([
+	'pdf',
+	'doc',
+	'docx',
+	'xls',
+	'xlsx',
+	'ppt',
+	'pptx',
+	'csv',
+	'tsv',
+	'md',
+	'markdown',
+	'txt',
+	'json',
+	'html',
+	'htm',
+	'svg',
+	'zip'
+])
 
 const CATEGORY_ICONS: Record<FileBrowserFileCategory, LucideIcon> = {
 	folder: Folder,
@@ -203,8 +189,14 @@ export function getFileCategory<TMetadata>(item: FileNode<TMetadata>): FileBrows
 }
 
 export function getFileTypeLabel<TMetadata>(item: FileNode<TMetadata>): string {
-	if (item.kind === 'folder') return 'Thư mục'
-	return TYPE_LABELS[getFileExtension(item.name)] ?? CATEGORY_LABELS[getFileCategory(item)]
+	if (item.kind === 'folder') return i18n.t('fileBrowser:fileTypes.categories.folder')
+	const ext = getFileExtension(item.name)
+	if (KNOWN_EXTENSION_LABEL_KEYS.has(ext)) {
+		return i18n.t(
+			`fileBrowser:fileTypes.extensions.${ext as 'pdf' | 'doc' | 'docx' | 'xls' | 'xlsx' | 'ppt' | 'pptx' | 'csv' | 'tsv' | 'md' | 'markdown' | 'txt' | 'json' | 'html' | 'htm' | 'svg' | 'zip'}`
+		)
+	}
+	return i18n.t(`fileBrowser:fileTypes.categories.${getFileCategory(item)}`)
 }
 
 export function getFileIcon<TMetadata>(item: FileNode<TMetadata>): LucideIcon {

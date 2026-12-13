@@ -4,7 +4,8 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
-import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.embedding.request.EmbeddingRequest;
+import dev.langchain4j.model.embedding.response.EmbeddingResponse;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Metadata;
@@ -25,11 +26,16 @@ class PgVectorMemoryStoreTest {
     @BeforeEach
     void setUp() {
         embeddingStore = new InMemoryEmbeddingStore<>();
-        EmbeddingModel deterministicModel = textSegments -> {
-            List<Embedding> embeddings = textSegments.stream()
-                    .map(segment -> embedText(segment.text()))
-                    .toList();
-            return Response.from(embeddings);
+        EmbeddingModel deterministicModel = new EmbeddingModel() {
+            @Override
+            public EmbeddingResponse doEmbed(EmbeddingRequest request) {
+                List<Embedding> embeddings = request.inputs().stream()
+                        .map(input -> embedText(input.text()))
+                        .toList();
+                return EmbeddingResponse.builder()
+                        .embeddings(embeddings)
+                        .build();
+            }
         };
         memoryStore = new PgVectorMemoryStore(embeddingStore, deterministicModel);
     }

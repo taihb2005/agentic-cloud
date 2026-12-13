@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class UpdateConversationRequest {
 
-    @Size(max = 255, message = "Tiêu đề hội thoại tối đa 255 ký tự")
+    @Size(max = 255, message = "{agent.conv.title_max_length}")
     @JsonProperty("title")
     private String title;
 

@@ -1,6 +1,7 @@
 plugins {
     java
     id("vn.edu.hust.kat.spring-boot-conventions")
+    id("vn.edu.hust.kat.visualization-conventions")
 }
 
 group = "vn.edu.hust.kat.userservice"

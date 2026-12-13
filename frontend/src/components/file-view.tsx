@@ -1,7 +1,10 @@
 import { Check, ChevronLeft, ChevronRight, Download, ExternalLink, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { FileBrowserAdapter, FileNode } from '../core/types'
+import { getActiveLocale, i18n } from '../i18n'
+import { formatDateTime } from '../i18n/format'
 import { DEFAULT_EDITABLE_BYTES, DEFAULT_TEXT_PREVIEW_BYTES, fetchFileContent } from './file-plugins'
 import type { FileBrowserEditor, FileBrowserFileContent, FileBrowserPreviewer } from './file-plugins'
 import { formatBytes, getFileIcon, getFileTypeLabel } from './file-types'
@@ -15,6 +18,8 @@ const SECONDARY = `${BUTTON} border-[var(--fb-border)] bg-[var(--fb-surface)] te
 const PRIMARY = `${BUTTON} border-transparent bg-[var(--fb-accent)] text-[var(--fb-surface)] hover:bg-[color-mix(in_oklch,var(--fb-accent)_88%,var(--fb-text))]`
 const DANGER = `${BUTTON} border-transparent bg-[var(--fb-danger)] text-[var(--fb-surface)]`
 const ICON_BUTTON = `grid size-[var(--fb-bar-control-h,30px)] shrink-0 place-items-center rounded-[calc(var(--fb-radius)-2px)] text-[var(--fb-muted)] hover:bg-[var(--fb-surface-2)] hover:text-[var(--fb-text)] disabled:opacity-40 [@media(pointer:coarse)]:size-[calc(var(--fb-gap)*11)] ${FOCUS}`
+
+const FILE_VIEW_NS = ['fileBrowser', 'common'] as const
 
 /**
  * A file opened inside the browser: preview first, with an Edit switch when an editor matches.
@@ -47,6 +52,8 @@ export function FileView<TMetadata>({
 	position?: { index: number; total: number }
 	previewer?: FileBrowserPreviewer<TMetadata>
 }) {
+	const { t } = useTranslation(FILE_VIEW_NS, { i18n })
+	const locale = getActiveLocale(i18n)
 	const read = editor ? (editor.read ?? 'text') : previewer?.read
 	const readLimit = editor
 		? (editor.maxBytes ?? DEFAULT_EDITABLE_BYTES)
@@ -176,14 +183,14 @@ export function FileView<TMetadata>({
 			}}
 		>
 			<header className="flex min-h-[var(--fb-header-h,52px)] min-w-0 items-center gap-2 border-b border-[var(--fb-border)] px-[var(--fb-pad)] py-2">
-				<button aria-label="Quay lại thư mục" className={ICON_BUTTON} onClick={() => guard(onClose)} type="button">
+				<button aria-label={t('fileBrowser:fileView.backToFolderAria')} className={ICON_BUTTON} onClick={() => guard(onClose)} type="button">
 					<ChevronLeft aria-hidden="true" className="size-4" />
 				</button>
 				<div className="min-w-0 flex-1">{breadcrumbs((path) => guard(() => onNavigate(path)))}</div>
 				{onStep && position && position.total > 1 ? (
 					<span className="flex shrink-0 items-center gap-1 text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
 						<button
-							aria-label="Tệp trước"
+							aria-label={t('fileBrowser:fileView.previousFileAria')}
 							className={ICON_BUTTON}
 							onClick={() => guard(() => onStep(-1))}
 							type="button"
@@ -191,7 +198,7 @@ export function FileView<TMetadata>({
 							<ChevronLeft aria-hidden="true" className="size-4" />
 						</button>
 						{position.index} / {position.total}
-						<button aria-label="Tệp tiếp theo" className={ICON_BUTTON} onClick={() => guard(() => onStep(1))} type="button">
+						<button aria-label={t('fileBrowser:fileView.nextFileAria')} className={ICON_BUTTON} onClick={() => guard(() => onStep(1))} type="button">
 							<ChevronRight aria-hidden="true" className="size-4" />
 						</button>
 					</span>
@@ -213,7 +220,7 @@ export function FileView<TMetadata>({
 				</div>
 				{editor ? (
 					<div
-						aria-label="Chế độ xem"
+						aria-label={t('fileBrowser:fileView.viewModeAria')}
 						className="flex shrink-0 overflow-hidden rounded-[var(--fb-radius)] border border-[var(--fb-border)]"
 						role="group"
 					>
@@ -229,7 +236,7 @@ export function FileView<TMetadata>({
 								onClick={() => setMode(option)}
 								type="button"
 							>
-								{option === 'edit' ? 'Chỉnh sửa' : 'Xem trước'}
+								{option === 'edit' ? t('fileBrowser:fileView.edit') : t('fileBrowser:fileView.preview')}
 							</button>
 						))}
 					</div>
@@ -239,21 +246,21 @@ export function FileView<TMetadata>({
 			{phase.type === 'conflict' ? (
 				<Banner tone="danger">
 					<span className="min-w-0 flex-1">
-						<strong>Tệp này đã thay đổi kể từ khi bạn mở.</strong> Tải lại để nhận phiên bản mới nhất, hoặc giữ phiên bản của bạn và ghi đè những thay đổi đó.
+						<strong>{t('fileBrowser:fileView.conflictStrong')}</strong> {t('fileBrowser:fileView.conflictBody')}
 					</span>
 					<button className={SECONDARY} onClick={() => void load()} type="button">
-						Tải lại
+						{t('common:actions.reload')}
 					</button>
 					<button className={DANGER} onClick={() => void write()} type="button">
-						Giữ phiên bản của tôi
+						{t('fileBrowser:fileView.keepMyVersion')}
 					</button>
 				</Banner>
 			) : null}
 			{pendingLeave ? (
 				<Banner tone="neutral">
-					<span className="min-w-0 flex-1 font-semibold">Hủy các thay đổi chưa lưu?</span>
+					<span className="min-w-0 flex-1 font-semibold">{t('fileBrowser:fileView.unsavedPrompt')}</span>
 					<button className={SECONDARY} onClick={() => setPendingLeave(null)} type="button">
-						Tiếp tục chỉnh sửa
+						{t('fileBrowser:fileView.continueEditing')}
 					</button>
 					<button
 						className={DANGER}
@@ -265,7 +272,7 @@ export function FileView<TMetadata>({
 						}}
 						type="button"
 					>
-						Hủy bỏ
+						{t('common:actions.discard')}
 					</button>
 				</Banner>
 			) : null}
@@ -273,7 +280,7 @@ export function FileView<TMetadata>({
 				<Banner tone="danger">
 					<span className="min-w-0 flex-1">{error}</span>
 					<button className={SECONDARY} onClick={() => void load()} type="button">
-						Thử lại
+						{t('common:actions.retry')}
 					</button>
 				</Banner>
 			) : null}
@@ -281,7 +288,7 @@ export function FileView<TMetadata>({
 			<div className="min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--fb-bg)] p-[var(--fb-pad)]">
 				{phase.type === 'loading' ? (
 					<p className="m-0 text-[var(--fb-muted)]" role="status">
-						Đang tải…
+						{t('fileBrowser:fileView.loading')}
 					</p>
 				) : mode === 'edit' && editor ? (
 					Editor ? (
@@ -294,7 +301,7 @@ export function FileView<TMetadata>({
 						/>
 					) : (
 						<textarea
-							aria-label={`Nội dung ${item.name}`}
+							aria-label={t('fileBrowser:fileView.contentAria', { name: item.name })}
 							className="block h-full min-h-[min(420px,55dvh)] w-full min-w-0 resize-y rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)] p-4 font-mono text-[calc(var(--fb-font)-1px)] leading-relaxed text-[var(--fb-text)] outline-none focus:border-[var(--fb-accent)] [@media(pointer:coarse)]:text-[16px]"
 							onChange={(event) => setEdited(event.target.value)}
 							spellCheck={false}
@@ -313,9 +320,9 @@ export function FileView<TMetadata>({
 						>
 							<Icon className="size-8" strokeWidth={1.5} />
 						</span>
-						<div className="font-semibold">Không thể hiện bản xem trước</div>
+						<div className="font-semibold">{t('fileBrowser:fileView.noPreviewTitle')}</div>
 						<div className="text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-							Tải tệp xuống để mở trên thiết bị của bạn.
+							{t('fileBrowser:fileView.noPreviewDescription')}
 						</div>
 					</div>
 				)}
@@ -326,12 +333,12 @@ export function FileView<TMetadata>({
 					<>
 						<span aria-live="polite" className={tooLong ? 'font-semibold text-[var(--fb-danger)]' : ''}>
 							{formatBytes(bytes)} / {formatBytes(maxBytes)}
-							{dirty ? ' · Thay đổi chưa lưu' : ''}
+							{dirty ? t('fileBrowser:fileView.unsavedIndicator') : ''}
 						</span>
 						{/* Save blockers sit in the footer so they never push the editor down while typing. */}
 						{invalid || tooLong ? (
 							<span className="min-w-0 truncate font-semibold text-[var(--fb-danger)]" role="alert">
-								{invalid ?? `Nội dung quá dài. Hãy rút ngắn xuống ${formatBytes(maxBytes)} hoặc ít hơn để lưu.`}
+								{invalid ?? t('fileBrowser:fileView.tooLongError', { maxBytes: formatBytes(maxBytes) })}
 							</span>
 						) : null}
 						<span aria-hidden="true" className="mr-auto" />
@@ -342,7 +349,7 @@ export function FileView<TMetadata>({
 							</span>
 						) : null}
 						<button className={SECONDARY} onClick={() => guard(discardEdits)} type="button">
-							Hủy
+							{t('common:actions.cancel')}
 						</button>
 						<button
 							className={PRIMARY}
@@ -351,30 +358,32 @@ export function FileView<TMetadata>({
 							type="button"
 						>
 							<Check aria-hidden="true" className="size-3.5" />
-							{phase.type === 'saving' ? 'Đang lưu…' : 'Lưu'}
+							{phase.type === 'saving' ? t('common:actions.saving') : t('common:actions.save')}
 						</button>
 					</>
 				) : (
 					<>
 						<span className="mr-auto">
-							{item.modifiedAt ? `Đã sửa đổi: ${new Date(item.modifiedAt).toLocaleString('vi-VN')}` : ''}
+							{item.modifiedAt
+								? t('fileBrowser:fileView.modifiedAt', { date: formatDateTime(item.modifiedAt, locale) })
+								: ''}
 						</span>
 						{url ? (
 							<a
-								aria-label={`Mở bản gốc ${item.name}`}
+								aria-label={t('fileBrowser:fileView.openOriginalAria', { name: item.name })}
 								className={`${SECONDARY} no-underline`}
 								href={url}
 								rel="noreferrer"
 								target="_blank"
 							>
 								<ExternalLink aria-hidden="true" className="size-3.5" />
-								Mở bản gốc
+								{t('fileBrowser:fileView.openOriginal')}
 							</a>
 						) : null}
 						{onDownload ? (
-							<button aria-label={`Tải xuống ${item.name}`} className={PRIMARY} onClick={onDownload} type="button">
+							<button aria-label={t('fileBrowser:fileView.downloadAria', { name: item.name })} className={PRIMARY} onClick={onDownload} type="button">
 								<Download aria-hidden="true" className="size-3.5" />
-								Tải xuống
+								{t('common:actions.download')}
 							</button>
 						) : null}
 					</>

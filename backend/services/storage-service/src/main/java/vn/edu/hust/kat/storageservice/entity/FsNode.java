@@ -20,12 +20,6 @@ import java.util.UUID;
         name = "fs_nodes",
         indexes = {
                 @Index(name = "idx_node_browse", columnList = "user_id, parent_id, is_folder, name")
-        },
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uq_fs_nodes_parent_id_name",
-                        columnNames = {"parent_id", "name"}
-                )
         })
 public class FsNode {
 
@@ -77,6 +71,12 @@ public class FsNode {
 
     @Column(name = "file_hash", length = 128)
     private String fileHash;
+
+    @Column(name = "multipart_upload_id", length = 255)
+    private String multipartUploadId;
+
+    @Column(name = "multipart_part_size")
+    private Long multipartPartSize;
 
     @Column(name = "is_starred", nullable = false)
     private Boolean isStarred;

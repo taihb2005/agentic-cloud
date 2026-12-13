@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { InMemoryFileBrowserAdapter } from '@/adapters/in-memory'
 import { FileBrowser } from '@/components/file-browser'
 import type { FileBrowserPreviewer } from '@/components/file-plugins'
+import { i18n } from '@/i18n'
 
 const textFile = (name: string, text = name, type = 'text/plain') => new File([text], name, { type })
 
@@ -19,6 +20,10 @@ async function adapterWithFiles() {
 function mockFetch(body: string) {
 	return vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(body)))
 }
+
+beforeEach(async () => {
+	await i18n.changeLanguage('en')
+})
 
 afterEach(() => {
 	vi.restoreAllMocks()

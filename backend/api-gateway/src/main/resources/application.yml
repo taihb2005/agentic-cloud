@@ -2,6 +2,14 @@ server:
   port: 8089
 
 spring:
+  profiles:
+    active: ${GATEWAY_SPRING_PROFILES_ACTIVE}
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${GATEWAY_REDIS_HOST}
+      port: ${GATEWAY_REDIS_PORT}
   cloud:
     gateway:
       server:
@@ -27,3 +35,17 @@ spring:
 
 jwt:
   secret: ${JWT_SECRET}
+
+app:
+  rate-limit:
+    ip:
+      replenish-rate: ${RATE_LIMIT_IP_REPLENISH_RATE}
+      burst-capacity: ${RATE_LIMIT_IP_BURST_CAPACITY}
+      requested-tokens: ${RATE_LIMIT_IP_REQUESTED_TOKENS}
+    user:
+      replenish-rate: ${RATE_LIMIT_USER_REPLENISH_RATE}
+      burst-capacity: ${RATE_LIMIT_USER_BURST_CAPACITY}
+      requested-tokens: ${RATE_LIMIT_USER_REQUESTED_TOKENS}
+  logging:
+    dataset: agentic.gateway
+    service-version: 1.0.0

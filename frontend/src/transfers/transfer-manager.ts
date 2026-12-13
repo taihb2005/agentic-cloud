@@ -56,9 +56,18 @@ type InternalBulkDownloadJob = BulkDownloadJob & {
 	adapter?: FileBrowserAdapter
 }
 
+export type UploadErrorNotice = {
+	id: string
+	name: string
+	path: string
+	error: string
+	occurredAt: string
+}
+
 export type TransferSnapshot = {
 	uploads: UploadTransfer[]
 	downloads: BulkDownloadJob[]
+	uploadErrors: UploadErrorNotice[]
 }
 
 export type EnqueueUploadInput = {
@@ -96,6 +105,7 @@ export type TransferManagerOptions = {
 	idFactory?: () => string
 	now?: () => Date
 	maxConcurrentUploads?: number
+	maxConcurrentParts?: number
 }
 
 type PersistedUploadTransfer = Pick<
@@ -134,6 +144,7 @@ const DOWNLOAD_RETENTION_MS = 24 * 60 * 60 * 1000
 export class TransferManager {
 	private readonly uploads = new Map<string, UploadTransfer>()
 	private readonly downloads = new Map<string, InternalBulkDownloadJob>()
+	private readonly uploadErrors = new Map<string, UploadErrorNotice>()
 	private readonly uploadSpeedSamples = new Map<string, UploadSpeedSample>()
 	private readonly subscribers = new Set<() => void>()
 	private readonly activeTasks = new Set<Promise<void>>()
@@ -143,6 +154,7 @@ export class TransferManager {
 	private readonly idFactory: () => string
 	private readonly now: () => Date
 	private readonly maxConcurrentUploads: number
+	private readonly maxConcurrentParts: number
 	private snapshotCache: TransferSnapshot | undefined
 
 	constructor(options: TransferManagerOptions = {}) {
@@ -151,6 +163,7 @@ export class TransferManager {
 		this.idFactory = options.idFactory ?? createId
 		this.now = options.now ?? (() => new Date())
 		this.maxConcurrentUploads = validateMaxConcurrentUploads(options.maxConcurrentUploads)
+		this.maxConcurrentParts = validateMaxConcurrentParts(options.maxConcurrentParts)
 		this.restorePersisted()
 		if (this.downloads.size > 0) {
 			this.pruneExpiredDownloads()
@@ -169,7 +182,8 @@ export class TransferManager {
 			uploads: Array.from(this.uploads.values()).map(cloneUpload),
 			downloads: Array.from(this.downloads.values()).map((download) => ({
 				...cloneDownload(download)
-			}))
+			})),
+			uploadErrors: Array.from(this.uploadErrors.values()).map((notice) => ({ ...notice }))
 		}
 		return this.snapshotCache
 	}
@@ -197,6 +211,23 @@ export class TransferManager {
 			upload.updatedAt = this.timestamp()
 		}
 		this.persistAndNotify()
+	}
+
+	dismissUploadError(id: string): void {
+		if (!this.uploadErrors.delete(id)) {
+			return
+		}
+		this.snapshotCache = undefined
+		this.notify()
+	}
+
+	clearUploadErrors(): void {
+		if (this.uploadErrors.size === 0) {
+			return
+		}
+		this.uploadErrors.clear()
+		this.snapshotCache = undefined
+		this.notify()
 	}
 
 	dismissDownload(id: string): void {
@@ -454,9 +485,10 @@ export class TransferManager {
 		this.persistAndNotify()
 
 		try {
-			const result = hasMultipart(upload.adapter)
-				? await this.runMultipartUpload(upload)
-				: await this.runSimpleUpload(upload)
+			const useMultipart =
+				hasMultipart(upload.adapter) &&
+				(upload.adapter.shouldUseMultipart ? upload.adapter.shouldUseMultipart(upload.file?.size ?? upload.totalBytes) : true)
+			const result = useMultipart ? await this.runMultipartUpload(upload) : await this.runSimpleUpload(upload)
 			if (['paused', 'cancelled'].includes(upload.status)) {
 				this.uploadSpeedSamples.delete(upload.id)
 				this.persistAndNotify()
@@ -465,6 +497,12 @@ export class TransferManager {
 			upload.status = 'completed'
 			upload.loadedBytes = upload.totalBytes
 			upload.result = result
+			if (result.name) {
+				upload.name = result.name
+			}
+			if (result.path) {
+				upload.path = result.path
+			}
 			this.uploadSpeedSamples.delete(upload.id)
 			upload.updatedAt = this.timestamp()
 			this.persistAndNotify()
@@ -474,11 +512,19 @@ export class TransferManager {
 				this.persistAndNotify()
 				return
 			}
-			upload.status = 'failed'
-			upload.error = toErrorMessage(caught)
+			this.uploads.delete(upload.id)
 			this.uploadSpeedSamples.delete(upload.id)
-			upload.updatedAt = this.timestamp()
+			this.uploadErrors.set(upload.id, {
+				id: upload.id,
+				name: upload.name,
+				path: upload.path,
+				error: toErrorMessage(caught),
+				occurredAt: this.timestamp()
+			})
 			this.persistAndNotify()
+			if (upload.uploadId && upload.adapter?.abortMultipartUpload) {
+				void upload.adapter.abortMultipartUpload(upload.uploadId).catch(() => undefined)
+			}
 		}
 	}
 
@@ -505,39 +551,98 @@ export class TransferManager {
 
 		if (!upload.uploadId || !upload.partSize) {
 			await prepareMultipartDestination(upload)
-			const created = await adapter.createMultipartUpload(upload.path, file.size)
+			const created = await adapter.createMultipartUpload(upload.path, file.size, {
+				file,
+				onConflict: upload.onConflict
+			})
+			if (created.instantNode) {
+				this.updateUploadProgress(upload, file.size, upload.totalBytes)
+				return created.instantNode
+			}
 			upload.uploadId = created.uploadId
 			upload.partSize = created.partSize
+			if (created.completedParts && created.completedParts.length > 0) {
+				const merged = new Map<number, MultipartUploadPart>()
+				for (const part of upload.completedParts) {
+					merged.set(part.partNumber, part)
+				}
+				for (const part of created.completedParts) {
+					merged.set(part.partNumber, part)
+				}
+				upload.completedParts = Array.from(merged.values()).sort((a, b) => a.partNumber - b.partNumber)
+				upload.loadedBytes = completedBytes(upload)
+			}
 			upload.updatedAt = this.timestamp()
 			this.persistAndNotify()
 		}
 
 		const partSize = upload.partSize
 		const partCount = Math.ceil(file.size / partSize)
+		const completedSet = new Set(upload.completedParts.map((part) => part.partNumber))
+		const pendingPartNumbers: number[] = []
 		for (let partNumber = 1; partNumber <= partCount; partNumber += 1) {
-			if (upload.completedParts.some((part) => part.partNumber === partNumber)) {
-				continue
+			if (!completedSet.has(partNumber)) {
+				pendingPartNumbers.push(partNumber)
 			}
+		}
 
-			const start = (partNumber - 1) * partSize
-			const end = Math.min(start + partSize, file.size)
-			const chunk = file.slice(start, end)
-			const completedBeforePart = completedBytes(upload)
-			const result = await adapter.uploadPart({
-				uploadId: upload.uploadId,
-				partNumber,
-				chunk,
-				signal: upload.abortController?.signal,
-				onProgress: (loaded) => {
-					this.updateUploadProgress(upload, completedBeforePart + loaded, upload.totalBytes)
+		const inFlightLoaded = new Map<number, number>()
+		const sumInFlight = () => {
+			let sum = 0
+			for (const loaded of inFlightLoaded.values()) {
+				sum += loaded
+			}
+			return sum
+		}
+
+		let nextIndex = 0
+		const workerCount = Math.min(this.maxConcurrentParts, pendingPartNumbers.length)
+		const uploadId = upload.uploadId
+
+		const runWorker = async () => {
+			while (nextIndex < pendingPartNumbers.length) {
+				if (upload.abortController?.signal.aborted || ['paused', 'cancelled'].includes(upload.status)) {
+					return
 				}
-			})
-			upload.completedParts = [...upload.completedParts, { partNumber, etag: result.etag }].sort(
-				(left, right) => left.partNumber - right.partNumber
-			)
-			upload.loadedBytes = completedBytes(upload)
-			upload.updatedAt = this.timestamp()
-			this.persistAndNotify()
+				const partNumber = pendingPartNumbers[nextIndex]
+				nextIndex += 1
+
+				const start = (partNumber - 1) * partSize
+				const end = Math.min(start + partSize, file.size)
+				const chunk = file.slice(start, end)
+				inFlightLoaded.set(partNumber, 0)
+
+				try {
+					const result = await adapter.uploadPart({
+						uploadId,
+						partNumber,
+						chunk,
+						signal: upload.abortController?.signal,
+						onProgress: (loaded) => {
+							inFlightLoaded.set(partNumber, loaded)
+							this.updateUploadProgress(upload, completedBytes(upload) + sumInFlight(), upload.totalBytes)
+						}
+					})
+					inFlightLoaded.delete(partNumber)
+					upload.completedParts = [...upload.completedParts, { partNumber, etag: result.etag }].sort(
+						(left, right) => left.partNumber - right.partNumber
+					)
+					upload.loadedBytes = completedBytes(upload) + sumInFlight()
+					upload.updatedAt = this.timestamp()
+					this.persistAndNotify()
+				} catch (error) {
+					inFlightLoaded.delete(partNumber)
+					throw error
+				}
+			}
+		}
+
+		if (workerCount > 0) {
+			await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
+		}
+
+		if (upload.abortController?.signal.aborted || ['paused', 'cancelled'].includes(upload.status)) {
+			throw new FileBrowserAdapterError('aborted', 'Upload paused or cancelled')
 		}
 
 		return adapter.completeMultipartUpload({
@@ -589,6 +694,10 @@ export class TransferManager {
 	private persistAndNotify(): void {
 		this.snapshotCache = undefined
 		this.persist()
+		this.notify()
+	}
+
+	private notify(): void {
 		for (const subscriber of this.subscribers) {
 			subscriber()
 		}
@@ -811,6 +920,16 @@ function validateMaxConcurrentUploads(value: number | undefined): number {
 	}
 	if (!Number.isInteger(value) || value < 1) {
 		throw new RangeError('maxConcurrentUploads must be a positive integer')
+	}
+	return value
+}
+
+function validateMaxConcurrentParts(value: number | undefined): number {
+	if (value === undefined) {
+		return 4
+	}
+	if (!Number.isInteger(value) || value < 1) {
+		throw new RangeError('maxConcurrentParts must be a positive integer')
 	}
 	return value
 }

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, Link2, Star } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { FileBrowser } from '../../components/file-browser'
 import type { ApiClient } from '../../adapters/agentic-cloud/api-client'
+import { i18n } from '../../i18n'
 import { AgenticCloudStarredAdapter } from '../../adapters/agentic-cloud/starred-adapter'
 import { getFileBrowserDirname } from '../../core/path'
 import type { FileBrowserAdapter, FileNode } from '../../core/types'
@@ -16,7 +18,10 @@ export type StarredViewProps = {
 	refreshToken?: number
 }
 
+const APP_COMMON_NS = ['app', 'common'] as const
+
 export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, client, refreshToken }) => {
+	const { t } = useTranslation(APP_COMMON_NS, { i18n })
 	const { client: authClient, user, refreshQuota } = useAuth()
 	const { showToast } = useNotification()
 	const activeClient = client ?? authClient
@@ -80,7 +85,7 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 				if (currentPath === '/' && !nextState) {
 					showToast({
 						type: 'success',
-						message: `Đã hủy gắn sao "${item.name}"`
+						message: t('app:files.unstarSuccess', { name: item.name })
 					})
 					setLocalRefreshToken((token) => token + 1)
 				} else {
@@ -93,13 +98,15 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 					setStarUpdateTick((tick) => tick + 1)
 					showToast({
 						type: 'success',
-						message: nextState ? `Đã gắn sao "${item.name}"` : `Đã hủy gắn sao "${item.name}"`
+						message: nextState
+							? t('app:files.starSuccess', { name: item.name })
+							: t('app:files.unstarSuccess', { name: item.name })
 					})
 				}
 			} catch (err: unknown) {
 				showToast({
 					type: 'error',
-					message: err instanceof Error ? err.message : 'Không thể cập nhật sao'
+					message: err instanceof Error ? err.message : t('app:files.starError')
 				})
 			} finally {
 				setTogglingStarIds((prev) => {
@@ -110,19 +117,18 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 				})
 			}
 		},
-		[activeAdapter, activeClient, currentPath, showToast, togglingStarIds]
+		[activeAdapter, activeClient, currentPath, showToast, t, togglingStarIds]
 	)
 
 	const emptyState =
 		currentPath === '/'
 			? {
-					title: 'Chưa có mục nào được gắn sao',
-					description:
-						'Bấm vào biểu tượng ngôi sao bên cạnh bất kỳ tệp hoặc thư mục nào để lưu nhanh vào danh sách này.'
+					title: t('app:starred.emptyRootTitle'),
+					description: t('app:starred.emptyRootDescription')
 				}
 			: {
-					title: 'Thư mục này còn trống',
-					description: 'Tạo thư mục hoặc tải tệp lên để bắt đầu lưu trữ.'
+					title: t('app:files.emptyTitle'),
+					description: t('app:files.emptyDescription')
 				}
 
 	return (
@@ -133,13 +139,13 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 						type="button"
 						onClick={handleGoBack}
 						className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-100 hover:text-indigo-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 dark:hover:text-indigo-400"
-						title="Quay lại thư mục trước đó"
+						title={t('app:files.backToPreviousFolder')}
 					>
 						<ChevronLeft size={16} />
-						<span>Quay lại</span>
+						<span>{t('common:actions.back')}</span>
 					</button>
 					<span className="truncate text-xs font-medium text-gray-500 dark:text-neutral-400">
-						Đang xem: <code className="text-gray-800 dark:text-neutral-200">{currentPath}</code>
+						{t('app:files.viewing')} <code className="text-gray-800 dark:text-neutral-200">{currentPath}</code>
 					</span>
 				</div>
 			)}
@@ -152,7 +158,7 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 				allowUpload={currentPath !== '/'}
 				allowCreateFolder={currentPath !== '/'}
 				className="flex-1 min-h-0 h-full w-full"
-				rootLabel="Đã gắn sao"
+				rootLabel={t('app:starred.rootLabel')}
 				emptyState={emptyState}
 				previewers={AGENTIC_FILE_BROWSER_PREVIEWERS}
 				editors={AGENTIC_FILE_BROWSER_EDITORS}
@@ -171,13 +177,17 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 									void handleToggleStar(item)
 								}}
 								onDoubleClick={(e) => e.stopPropagation()}
-								aria-label={isStarred ? `Hủy gắn sao ${item.name}` : `Gắn sao ${item.name}`}
+								aria-label={
+									isStarred
+										? t('app:starred.unstarAria', { name: item.name })
+										: t('app:starred.starAria', { name: item.name })
+								}
 								className={`inline-flex items-center justify-center rounded-md p-1 transition disabled:opacity-50 ${
 									isStarred
 										? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40'
 										: 'text-gray-400 hover:bg-gray-100 hover:text-amber-500 dark:hover:bg-neutral-800'
 								}`}
-								title={isStarred ? 'Hủy gắn sao' : 'Gắn sao mục này'}
+								title={isStarred ? t('app:files.unstarAction') : t('app:files.starAction')}
 							>
 								<Star size={14} fill={isStarred ? 'currentColor' : 'none'} />
 							</button>
@@ -196,12 +206,12 @@ export const StarredView: React.FC<StarredViewProps> = ({ onShare, adapter, clie
 								}}
 								onDoubleClick={(e) => e.stopPropagation()}
 								className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900"
-								title="Chia sẻ tệp hoặc thư mục này"
+								title={t('app:files.shareTooltip')}
 							>
 								<span>
 									<Link2 className="size-3.5" />
 								</span>
-								<span>Chia sẻ</span>
+								<span>{t('app:files.shareAction')}</span>
 							</button>
 						</div>
 					)

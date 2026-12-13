@@ -1,0 +1,232 @@
+{
+	"rootLabel": "Tệp tin",
+	"view": {
+		"ariaLabel": "Chế độ xem",
+		"list": "Dạng danh sách",
+		"grid": "Dạng lưới"
+	},
+	"controls": {
+		"filterAria": "Lọc tệp",
+		"filterAll": "Tất cả định dạng",
+		"filterFolders": "Thư mục",
+		"filterFiles": "Tệp tin",
+		"sortAria": "Sắp xếp tệp",
+		"sortName": "Tên",
+		"sortModifiedAt": "Ngày sửa đổi",
+		"sortSize": "Kích thước",
+		"sortDirectionAria": "Đổi thứ tự sắp xếp",
+		"newFolder": "Thư mục mới",
+		"selectItems": "Chọn mục",
+		"pasteHere": "Dán vào đây",
+		"searchAria": "Tìm kiếm tệp",
+		"searchPlaceholder": "Tìm kiếm trong thư mục này",
+		"uploadInputAria": "Tải tệp lên",
+		"upload": "Tải lên",
+		"browserOptionsAria": "Tùy chọn trình duyệt",
+		"loadMore": "Tải thêm"
+	},
+	"selection": {
+		"exitAria": "Thoát chọn",
+		"selectedCount": "Đã chọn {{count}}",
+		"selectAll": "Chọn tất cả",
+		"selectNone": "Bỏ chọn tất cả",
+		"selectAllItemsAria": "Chọn tất cả mục",
+		"deselectAllItemsAria": "Bỏ chọn tất cả",
+		"selectItemAria": "Chọn {{name}}",
+		"actionsAria": "Thao tác chọn",
+		"actionsButton": "Thao tác",
+		"actionsSheetLabel": "Thao tác mục đã chọn",
+		"itemCount_other": "{{count}} mục",
+		"itemSummarySelected": " · Đã chọn {{count}}"
+	},
+	"status": {
+		"loading": "Đang tải dữ liệu...",
+		"emptyTitle": "Thư mục này trống",
+		"emptyDescription": "Tạo thư mục hoặc tải tệp lên để bắt đầu.",
+		"accessDeniedTitle": "Từ chối truy cập",
+		"accessDeniedFallback": "Bạn không có quyền truy cập vào thư mục này.",
+		"loadErrorTitle": "Không thể tải thư mục này",
+		"dropTitle": "Thả tệp để tải lên",
+		"dropSubtitle": "Thư mục giữ nguyên cấu trúc",
+		"screenReader": "{{folderName}} {{status}}. {{itemCount}} mục. Đã chọn {{selectedCount}} mục."
+	},
+	"notices": {
+		"copiedItems_other": "Đã sao chép {{count}} mục",
+		"cutItems_other": "Đã cắt {{count}} mục",
+		"copiedSinglePath": "Đã sao chép đường dẫn",
+		"copiedPaths_other": "Đã sao chép {{count}} đường dẫn",
+		"copyPathError": "Không thể sao chép đường dẫn vào bộ nhớ tạm",
+		"pastedItems_other": "Đã dán {{count}} mục",
+		"uploadedRenamedSingle": "Đã tải lên \"{{orig}}\" thành \"{{name}}\"",
+		"uploadedRenamedMulti_other": "Đã tải lên {{count}} tệp (đã đổi tên do trùng)",
+		"createdFolderRenamed": "Đã tạo thư mục \"{{name}}\" (đổi tên do trùng)",
+		"movedRenamedSingle": "Đã di chuyển đến {{dest}} và đổi tên thành \"{{name}}\"",
+		"movedWithSingleRename": "Đã di chuyển {{count}} mục đến {{dest}} (\"{{orig}}\" → \"{{name}}\")",
+		"movedWithMultiRename": "Đã di chuyển {{count}} mục đến {{dest}} ({{renamedCount}} mục đổi tên do trùng)",
+		"movedItems_other": "Đã di chuyển {{count}} mục đến {{dest}}"
+	},
+	"table": {
+		"columns": {
+			"name": "Tên",
+			"size": "Kích thước",
+			"modifiedAt": "Ngày sửa đổi",
+			"actions": "Thao tác"
+		},
+		"folderKind": "Thư mục",
+		"readOnly": "Chỉ đọc",
+		"moreActionsAria": "Thêm thao tác cho {{name}}",
+		"inlineRenameAria": "Đổi tên {{name}}"
+	},
+	"contextMenu": {
+		"itemMenuAria": "Thao tác mục",
+		"folderMenuAria": "Thao tác thư mục",
+		"open": "Mở",
+		"preview": "Xem trước",
+		"edit": "Chỉnh sửa",
+		"rename": "Đổi tên",
+		"move": "Di chuyển",
+		"copy": "Sao chép",
+		"cut": "Cắt",
+		"copyPath": "Sao chép đường dẫn",
+		"copyPaths": "Sao chép các đường dẫn",
+		"download": "Tải xuống",
+		"delete": "Xóa",
+		"newFolder": "Thư mục mới",
+		"upload": "Tải lên",
+		"paste": "Dán vào đây"
+	},
+	"dialogs": {
+		"newFolder": {
+			"label": "Thư mục mới",
+			"title": "Thư mục mới",
+			"fieldLabel": "Tên thư mục",
+			"submit": "Tạo thư mục"
+		},
+		"rename": {
+			"label": "Đổi tên mục",
+			"title": "Đổi tên",
+			"fieldLabel": "Tên mới",
+			"submit": "Đổi tên mục"
+		},
+		"delete": {
+			"label": "Xóa các mục đã chọn",
+			"title": "Xóa các mục đã chọn",
+			"body": "Các mục đã chọn sẽ bị xóa khỏi bộ nhớ.",
+			"submit": "Xóa đã chọn"
+		},
+		"move": {
+			"label": "Di chuyển các mục đã chọn",
+			"title": "Di chuyển các mục đã chọn",
+			"body": "Chọn một thư mục đích từ cây thư mục.",
+			"destination": "Đích đến: {{path}}",
+			"submit": "Di chuyển đến đây",
+			"currentFolderLabel": "Thư mục hiện tại",
+			"loadingDestinations": "Đang tải thư mục...",
+			"loadDestinationsError": "Không thể tải thư mục",
+			"noDestinations": "Không có thư mục nào khả dụng.",
+			"destinationAria": "Thư mục đích {{path}}"
+		},
+		"conflict": {
+			"label": "Xung đột tệp",
+			"title": "Xung đột tệp",
+			"progress": "Xung đột {{index}} / {{total}}",
+			"existsMessage": "{{path}} đã tồn tại trong thư mục này.",
+			"uploadingBadge": "Đang tải lên",
+			"applyToAll": "Áp dụng cho tất cả xung đột",
+			"resolutions": {
+				"keepBoth": "Giữ cả hai",
+				"replace": "Ghi đè",
+				"skip": "Bỏ qua"
+			}
+		},
+		"bulkFailure": {
+			"label": "Lỗi xử lý hàng loạt",
+			"title": "Lỗi xử lý hàng loạt",
+			"completed": "Đã hoàn thành {{completed}} / {{total}}"
+		}
+	},
+	"uploadPolicy": {
+		"rejectedAria": "Tải lên bị từ chối",
+		"rejectedTitle": "Tải lên bị từ chối",
+		"dismissAria": "Bỏ qua cảnh báo từ chối tải lên",
+		"maxFileSize": "Kích thước tệp vượt quá {{maxSize}}",
+		"unknownMimeType": "không xác định",
+		"disallowedMimeType": "Định dạng tệp {{mimeType}} không được phép",
+		"quotaExceeded": "Dung lượng tải lên vượt quá mức còn lại ({{remaining}})",
+		"batchLimitExceeded": "Lô tải lên có {{count}} tệp; tối đa là {{max}}",
+		"noConflictResolutions": "Chưa bật phương thức xử lý trùng tệp khi tải lên",
+		"folderUploadUnsupported": "Tải lên thư mục yêu cầu hỗ trợ tạo thư mục"
+	},
+	"breadcrumbs": {
+		"navAria": "Đường dẫn thư mục",
+		"parentAria": "Thư mục cha",
+		"collapsedAria": "Đường dẫn thu gọn",
+		"hiddenTitle_other": "{{count}} thư mục ẩn",
+		"hiddenMenuAria": "Các thư mục ẩn",
+		"sheetLabel": "Đường dẫn thư mục"
+	},
+	"date": {
+		"todayAt": "Hôm nay, {{time}}",
+		"yesterday": "Hôm qua"
+	},
+	"fileView": {
+		"backToFolderAria": "Quay lại thư mục",
+		"previousFileAria": "Tệp trước",
+		"nextFileAria": "Tệp tiếp theo",
+		"viewModeAria": "Chế độ xem",
+		"preview": "Xem trước",
+		"edit": "Chỉnh sửa",
+		"conflictStrong": "Tệp đã thay đổi sau khi bạn mở.",
+		"conflictBody": "Tải lại để lấy bản mới nhất, hoặc giữ bản đang sửa để ghi đè.",
+		"keepMyVersion": "Giữ bản của tôi",
+		"unsavedPrompt": "Hủy các thay đổi chưa lưu?",
+		"continueEditing": "Tiếp tục chỉnh sửa",
+		"loading": "Đang tải…",
+		"contentAria": "Nội dung {{name}}",
+		"noPreviewTitle": "Không thể hiện bản xem trước",
+		"noPreviewDescription": "Tải tệp xuống để mở trên máy.",
+		"unsavedIndicator": " · Thay đổi chưa lưu",
+		"tooLongError": "Nội dung quá dài, cần rút ngắn còn tối đa {{maxBytes}} để lưu.",
+		"modifiedAt": "Đã sửa đổi: {{date}}",
+		"openOriginal": "Mở bản gốc",
+		"openOriginalAria": "Mở bản gốc {{name}}",
+		"downloadAria": "Tải xuống {{name}}",
+		"openPdf": "Mở {{name}}",
+		"fetchError": "Không thể tải tệp ({{status}})"
+	},
+	"fileTypes": {
+		"extensions": {
+			"pdf": "Tài liệu PDF",
+			"doc": "Tài liệu Word",
+			"docx": "Tài liệu Word",
+			"xls": "Bảng tính Excel",
+			"xlsx": "Bảng tính Excel",
+			"ppt": "Bản trình bày PowerPoint",
+			"pptx": "Bản trình bày PowerPoint",
+			"csv": "Bảng tính CSV",
+			"tsv": "Bảng tính TSV",
+			"md": "Tài liệu Markdown",
+			"markdown": "Tài liệu Markdown",
+			"txt": "Văn bản thuần",
+			"json": "Tệp JSON",
+			"html": "Trang HTML",
+			"htm": "Trang HTML",
+			"svg": "Hình ảnh SVG",
+			"zip": "Tệp nén ZIP"
+		},
+		"categories": {
+			"folder": "Thư mục",
+			"pdf": "Tài liệu PDF",
+			"image": "Hình ảnh",
+			"video": "Video",
+			"audio": "Âm thanh",
+			"archive": "Tệp nén",
+			"spreadsheet": "Bảng tính",
+			"presentation": "Bản trình bày",
+			"document": "Tài liệu",
+			"code": "Mã nguồn",
+			"text": "Văn bản",
+			"other": "Tệp tin"
+		}
+	}
+}

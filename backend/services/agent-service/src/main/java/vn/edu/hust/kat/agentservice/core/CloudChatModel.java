@@ -8,12 +8,15 @@ import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.output.TokenUsage;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import vn.edu.hust.kat.agentservice.context.ChatTurnContext;
 import vn.edu.hust.kat.agentservice.context.UserContextManager;
 import vn.edu.hust.kat.agentservice.exception.AgentExecutionCancelledException;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.MdcContextPropagator;
 
 import java.util.List;
 import java.util.Set;
@@ -88,11 +91,12 @@ public class CloudChatModel implements ChatModel {
     private <T> T executeCancellable(Supplier<T> call) {
         ChatTurnContext turnContext = userContextManager != null ? userContextManager.getCurrentTurnContext() : null;
         if (turnContext == null) {
-            return call.get();
+            return executeWithTelemetry(call);
         }
         turnContext.throwIfCancelled();
 
-        CompletableFuture<T> llmFuture = CompletableFuture.supplyAsync(call, executor);
+        long startNanos = System.nanoTime();
+        CompletableFuture<T> llmFuture = CompletableFuture.supplyAsync(MdcContextPropagator.wrap(call), executor);
         try {
             CompletableFuture.anyOf(llmFuture, turnContext.getCancellationFuture()).get();
         } catch (InterruptedException e) {
@@ -132,7 +136,9 @@ public class CloudChatModel implements ChatModel {
         }
 
         try {
-            return llmFuture.join();
+            T result = llmFuture.join();
+            logLlmTelemetry(result, (System.nanoTime() - startNanos) / 1_000_000L);
+            return result;
         } catch (CompletionException e) {
             if (turnContext.isCancelled()) {
                 Thread.interrupted();
@@ -144,6 +150,40 @@ public class CloudChatModel implements ChatModel {
             }
             rethrowCause(e.getCause());
             throw e;
+        }
+    }
+
+    private <T> T executeWithTelemetry(Supplier<T> call) {
+        long startNanos = System.nanoTime();
+        T result = call.get();
+        logLlmTelemetry(result, (System.nanoTime() - startNanos) / 1_000_000L);
+        return result;
+    }
+
+    private <T> void logLlmTelemetry(T result, long latencyMs) {
+        if (result instanceof ChatResponse chatResponse) {
+            TokenUsage usage = chatResponse.tokenUsage();
+            var event = log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_PERFORMANCE)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.llm.invoke")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.AGENT_LLM_LATENCY_MS, latencyMs);
+            if (chatResponse.modelName() != null && !chatResponse.modelName().isBlank()) {
+                event.addKeyValue(EcsLogFields.AGENT_LLM_MODEL, chatResponse.modelName());
+            }
+            if (usage != null) {
+                if (usage.inputTokenCount() != null) {
+                    event.addKeyValue(EcsLogFields.AGENT_LLM_INPUT_TOKENS, usage.inputTokenCount());
+                }
+                if (usage.outputTokenCount() != null) {
+                    event.addKeyValue(EcsLogFields.AGENT_LLM_OUTPUT_TOKENS, usage.outputTokenCount());
+                }
+                if (usage.totalTokenCount() != null) {
+                    event.addKeyValue(EcsLogFields.AGENT_LLM_TOTAL_TOKENS, usage.totalTokenCount());
+                }
+            }
+            event.log("Completed LLM call in {}ms", latencyMs);
         }
     }
 

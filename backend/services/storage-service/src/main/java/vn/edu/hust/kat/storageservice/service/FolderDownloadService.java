@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.config.FolderDownloadProperties;
 import vn.edu.hust.kat.storageservice.dto.internal.PublicZipDownloadScope;
 import vn.edu.hust.kat.storageservice.dto.internal.ZipDownloadPlan;
@@ -183,6 +184,7 @@ public class FolderDownloadService {
         int compressionLevel = Math.max(0, Math.min(9, properties.getCompressionLevel()));
 
         StreamingResponseBody body = outputStream -> {
+            long streamStartNanos = System.nanoTime();
             List<String> missingFiles = new ArrayList<>();
             byte[] buffer = new byte[bufferSize];
 
@@ -242,12 +244,36 @@ public class FolderDownloadService {
 
                 zos.finish();
                 bos.flush();
+                long streamDurationMs = (System.nanoTime() - streamStartNanos) / 1_000_000L;
+                log.atInfo()
+                        .addMarker(EcsLogFields.MARKER_PERFORMANCE)
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.download.zip_stream")
+                        .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                        .addKeyValue(EcsLogFields.EVENT_DURATION_MS, streamDurationMs)
+                        .addKeyValue(EcsLogFields.STORAGE_ZIP_FILE_COUNT, plan.fileCount())
+                        .addKeyValue(EcsLogFields.STORAGE_ZIP_TOTAL_BYTES, plan.totalSizeBytes())
+                        .addKeyValue(EcsLogFields.STORAGE_ZIP_SKIPPED_COUNT, plan.skippedLockedCount() + missingFiles.size())
+                        .log("Completed streaming ZIP archive {}", plan.archiveFileName());
             } catch (IOException ex) {
+                long streamDurationMs = (System.nanoTime() - streamStartNanos) / 1_000_000L;
                 if (isClientAbort(ex)) {
-                    log.info("Client đã ngắt kết nối khi đang stream tệp ZIP '{}'", plan.archiveFileName());
+                    log.atInfo()
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.download.zip_stream")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                            .addKeyValue(EcsLogFields.EVENT_DURATION_MS, streamDurationMs)
+                            .addKeyValue(EcsLogFields.STORAGE_ZIP_FILE_COUNT, plan.fileCount())
+                            .log("Client aborted ZIP stream {}", plan.archiveFileName());
                     return;
                 }
-                log.error("Lỗi I/O khi stream tệp ZIP '{}': {}", plan.archiveFileName(), ex.getMessage(), ex);
+                log.atError()
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.download.zip_stream")
+                        .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                        .addKeyValue(EcsLogFields.EVENT_DURATION_MS, streamDurationMs)
+                        .setCause(ex)
+                        .log("I/O failure while streaming ZIP archive {}", plan.archiveFileName());
                 throw ex;
             }
         };

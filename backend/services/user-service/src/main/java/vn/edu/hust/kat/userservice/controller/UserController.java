@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.userservice.dto.response.UserResponse;
 import vn.edu.hust.kat.userservice.dto.response.UserSearchResponse;
 import vn.edu.hust.kat.userservice.service.UserService;
@@ -39,7 +40,7 @@ public class UserController {
             @RequestParam(name = "q", defaultValue = "") String query,
             @RequestParam(name = "limit", defaultValue = "10") int limit
     ) {
-        return ResponseEntity.ok(ApiResponse.success("Tìm kiếm người dùng thành công", userService.searchUsers(query, limit)));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("user.search_success"), userService.searchUsers(query, limit)));
     }
 
     @GetMapping("/{id}")
@@ -61,7 +62,7 @@ public class UserController {
     @Operation(summary = "Delete current authenticated user account")
     public ResponseEntity<ApiResponse<Void>> deleteCurrentUser() {
         userService.deleteCurrentUser();
-        return ResponseEntity.ok(ApiResponse.message("User deleted successfully"));
+        return ResponseEntity.ok(ApiResponse.message(I18nMessages.msg("user.delete_success")));
     }
 
     @DeleteMapping("/{id}")
@@ -69,6 +70,6 @@ public class UserController {
     @Operation(summary = "Delete a user (Admin or self only)")
     public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable UUID id) {
         userService.deleteUser(id);
-        return ResponseEntity.ok(ApiResponse.message("User deleted successfully"));
+        return ResponseEntity.ok(ApiResponse.message(I18nMessages.msg("user.delete_success")));
     }
 }

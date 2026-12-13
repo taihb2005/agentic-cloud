@@ -23,6 +23,12 @@ public class RestoreResult {
     @JsonProperty("name")
     private String name;
 
+    @JsonProperty("original_name")
+    private String originalName;
+
+    @JsonProperty("renamed")
+    private Boolean renamed;
+
     @JsonProperty("is_folder")
     private Boolean isFolder;
 

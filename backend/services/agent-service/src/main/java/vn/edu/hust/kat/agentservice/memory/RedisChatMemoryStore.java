@@ -6,9 +6,9 @@ import dev.langchain4j.data.message.ChatMessageSerializer;
 import dev.langchain4j.store.memory.chat.ChatMemoryStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
+import vn.edu.hust.kat.agentservice.config.AgentMemoryProperties;
 
 import java.time.Duration;
 import java.util.List;
@@ -20,17 +20,17 @@ public class RedisChatMemoryStore implements ChatMemoryStore {
     private static final String KEY_PREFIX = "agent:stm:chat:";
     private final StringRedisTemplate redisTemplate;
     private final ChatBranchHydrationLoader hydrationLoader;
-
-    @Value("${app.agent.memory.session-ttl-minutes:45}")
-    private long sessionTtlMinutes = 45L;
+    private final AgentMemoryProperties memoryProperties;
 
     @Autowired
     public RedisChatMemoryStore(
             StringRedisTemplate redisTemplate,
-            ChatBranchHydrationLoader hydrationLoader
+            ChatBranchHydrationLoader hydrationLoader,
+            AgentMemoryProperties memoryProperties
     ) {
         this.redisTemplate = redisTemplate;
         this.hydrationLoader = hydrationLoader;
+        this.memoryProperties = memoryProperties;
     }
 
     private String buildKey(Object memoryId) {
@@ -104,7 +104,7 @@ public class RedisChatMemoryStore implements ChatMemoryStore {
             return;
         }
         try {
-            redisTemplate.opsForValue().set(key, json, Duration.ofMinutes(sessionTtlMinutes));
+            redisTemplate.opsForValue().set(key, json, Duration.ofMinutes(memoryProperties.getSessionTtlMinutes()));
         } catch (Exception e) {
             log.warn("Redis write failed for key={}: {}", key, e.getMessage());
         }
@@ -115,7 +115,7 @@ public class RedisChatMemoryStore implements ChatMemoryStore {
             return;
         }
         try {
-            redisTemplate.expire(key, Duration.ofMinutes(sessionTtlMinutes));
+            redisTemplate.expire(key, Duration.ofMinutes(memoryProperties.getSessionTtlMinutes()));
         } catch (Exception e) {
             log.debug("Redis expire failed for key={}: {}", key, e.getMessage());
         }

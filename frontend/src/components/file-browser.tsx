@@ -29,8 +29,12 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 import Selecto from 'react-selecto'
 import type { OnSelect } from 'react-selecto'
+import { getActiveLocale, i18n, type SupportedLocale } from '../i18n'
+import { formatRelativeModified, formatShortDate } from '../i18n/format'
 import type { FileBrowserDensity } from '../theme'
 import { useFileBrowser } from '../core/use-file-browser'
 import type {
@@ -46,7 +50,7 @@ import {
 	normalizeFileBrowserPath
 } from '../core/path'
 import { FileBrowserAdapterError, FileBrowserBulkActionError } from '../core/types'
-import type { FileBrowserAdapter, FileNode } from '../core/types'
+import type { FileBrowserAdapter, FileBrowserMoveResult, FileNode } from '../core/types'
 import { collectUploadCandidatesFromDataTransfer, getFileBrowserUploadCandidates } from '../core/upload-drop'
 import type { FileBrowserUploadCandidate } from '../core/upload-drop'
 import { completePreparedDownload, useTransferSnapshot, useTransfers } from '../transfers/file-browser-provider'
@@ -61,6 +65,8 @@ import {
 import type { FileBrowserEditor, FileBrowserPreviewer } from './file-plugins'
 import { formatBytes, getFileCategory, getFileIcon } from './file-types'
 import { ActionSheet, ResponsiveDialog, useBrowserLayout, useLongPress } from './responsive'
+
+const FILE_BROWSER_COMMON_NS = ['fileBrowser', 'common'] as const
 
 export type FileBrowserProps<TMetadata = unknown> = {
 	adapter: FileBrowserAdapter<TMetadata>
@@ -82,6 +88,7 @@ export type FileBrowserProps<TMetadata = unknown> = {
 	readOnly?: boolean
 	allowUpload?: boolean
 	allowCreateFolder?: boolean
+	allowDelete?: boolean
 	refreshToken?: number | string
 	uploadPolicy?: FileBrowserUploadPolicy
 	uploadConflictResolutions?: readonly FileBrowserUploadConflictResolution[]
@@ -98,11 +105,13 @@ export type FileBrowserProps<TMetadata = unknown> = {
 	/** In-place editors, first match wins. Defaults to `defaultFileBrowserEditors`; `[]` disables editing. */
 	editors?: readonly FileBrowserEditor<TMetadata>[]
 	/** Programmatically opens a file preview once matching `path` is loaded in the current directory. */
-	requestedOpenFile?: { path: string; nonce: number } | null
+	requestedOpenFile?: { path: string | null; nonce: number } | null
 	/** Called when the inline file preview/editor opens or closes. */
 	onOpenFileChange?: (item: FileNode<TMetadata> | null) => void
-	/** Customizes the text copied to clipboard by "Sao chép đường dẫn". */
+	/** Customizes the text copied to clipboard by "Copy path". */
 	getCopyPathText?: (items: FileNode<TMetadata>[]) => string
+	/** Optional display locale override (defaults to active i18n locale). */
+	locale?: SupportedLocale
 }
 
 export type FileBrowserUploadPolicy = {
@@ -222,7 +231,7 @@ export function FileBrowser<TMetadata = unknown>({
 	initialView,
 	path,
 	onPathChange,
-	rootLabel = 'Tệp tin',
+	rootLabel,
 	searchQuery,
 	initialSearchQuery,
 	onSearchQueryChange,
@@ -230,6 +239,7 @@ export function FileBrowser<TMetadata = unknown>({
 	readOnly = false,
 	allowUpload = true,
 	allowCreateFolder = true,
+	allowDelete = true,
 	refreshToken,
 	uploadPolicy,
 	uploadConflictResolutions,
@@ -241,8 +251,11 @@ export function FileBrowser<TMetadata = unknown>({
 	editors = defaultFileBrowserEditors,
 	requestedOpenFile,
 	onOpenFileChange,
-	getCopyPathText
+	getCopyPathText,
+	locale
 }: FileBrowserProps<TMetadata>) {
+	const { t } = useTranslation(FILE_BROWSER_COMMON_NS, { i18n, lng: locale })
+	const resolvedRootLabel = rootLabel ?? t('fileBrowser:rootLabel')
 	const browser = useFileBrowser<TMetadata>({
 		adapter,
 		initialPath,
@@ -294,6 +307,11 @@ export function FileBrowser<TMetadata = unknown>({
 	useEffect(() => {
 		if (!requestedOpenFile) return
 		if (lastHandledOpenNonceRef.current === requestedOpenFile.nonce) return
+		if (requestedOpenFile.path === null) {
+			lastHandledOpenNonceRef.current = requestedOpenFile.nonce
+			setOpenFile(null)
+			return
+		}
 		const targetItem = browser.items.find((item) => item.path === requestedOpenFile.path)
 		if (!targetItem) return
 		lastHandledOpenNonceRef.current = requestedOpenFile.nonce
@@ -338,6 +356,7 @@ export function FileBrowser<TMetadata = unknown>({
 	const selectionWritable = !readOnly && !browser.selectedItems.some(isLocked)
 	const canUpload = !readOnly && allowUpload
 	const canCreateFolder = !readOnly && allowCreateFolder && browser.capabilities.createFolder
+	const canDelete = !readOnly && allowDelete
 	const contextMenuTargetItems =
 		contextMenu?.target === 'item'
 			? browser.selectedPaths.includes(contextMenu.item.path)
@@ -420,9 +439,9 @@ export function FileBrowser<TMetadata = unknown>({
 				return
 			}
 			browser.copySelection(paths)
-			setActionNotice(`Đã sao chép ${formatItemCount(paths.length)}`)
+			setActionNotice(t('fileBrowser:notices.copiedItems', { count: paths.length }))
 		},
-		[browser]
+		[browser, t]
 	)
 	const cutSelectedItems = useCallback(
 		(paths = browser.selectedPaths) => {
@@ -430,9 +449,9 @@ export function FileBrowser<TMetadata = unknown>({
 				return
 			}
 			browser.cutSelection(paths)
-			setActionNotice(`Đã cắt ${formatItemCount(paths.length)}`)
+			setActionNotice(t('fileBrowser:notices.cutItems', { count: paths.length }))
 		},
-		[browser]
+		[browser, t]
 	)
 	const copyItemPaths = useCallback(
 		async (items: FileNode<TMetadata>[]) => {
@@ -454,22 +473,26 @@ export function FileBrowser<TMetadata = unknown>({
 					document.execCommand('copy')
 					document.body.removeChild(textarea)
 				}
-				setActionNotice(items.length === 1 ? 'Đã sao chép đường dẫn' : `Đã sao chép ${items.length} đường dẫn`)
+				setActionNotice(
+					items.length === 1
+						? t('fileBrowser:notices.copiedSinglePath')
+						: t('fileBrowser:notices.copiedPaths', { count: items.length })
+				)
 			} catch {
-				setActionNotice('Không thể sao chép đường dẫn vào bộ nhớ tạm')
+				setActionNotice(t('fileBrowser:notices.copyPathError'))
 			}
 		},
-		[getCopyPathText]
+		[getCopyPathText, t]
 	)
 	const pasteClipboardInto = useCallback(
 		async (toDir: string) => {
 			const pastedCount = browser.clipboard?.paths.length ?? 0
 			await browser.pasteInto(toDir)
 			if (pastedCount > 0) {
-				setActionNotice(`Đã dán ${formatItemCount(pastedCount)}`)
+				setActionNotice(t('fileBrowser:notices.pastedItems', { count: pastedCount }))
 			}
 		},
-		[browser]
+		[browser, t]
 	)
 
 	useEffect(() => {
@@ -545,6 +568,7 @@ export function FileBrowser<TMetadata = unknown>({
 				return
 			}
 			if (
+				canDelete &&
 				selectionWritable &&
 				(event.key === 'Delete' || event.key === 'Backspace') &&
 				browser.selectedItems.length > 0
@@ -637,6 +661,9 @@ export function FileBrowser<TMetadata = unknown>({
 	}, [actionNotice])
 
 	useEffect(() => {
+		const renamedUploads: Array<{ originalName: string; name: string }> = []
+		let shouldRefreshCurrentDir = false
+
 		for (const upload of transferSnapshot.uploads) {
 			if (upload.status !== 'completed' || !upload.result || refreshedUploadIdsRef.current.has(upload.id)) {
 				continue
@@ -644,10 +671,30 @@ export function FileBrowser<TMetadata = unknown>({
 
 			refreshedUploadIdsRef.current.add(upload.id)
 			if (getFileBrowserDirname(upload.result.path) === browser.currentPath) {
-				void browser.refresh()
+				shouldRefreshCurrentDir = true
+			}
+			const originalName = upload.file?.name
+			if (originalName && upload.result.name && upload.result.name !== originalName) {
+				renamedUploads.push({ originalName, name: upload.result.name })
 			}
 		}
-	}, [browser, transferSnapshot.uploads])
+
+		if (shouldRefreshCurrentDir) {
+			void browser.refresh()
+		}
+		if (renamedUploads.length === 1) {
+			const fixedT = i18n.getFixedT(locale ?? getActiveLocale(i18n), 'fileBrowser')
+			setActionNotice(
+				fixedT('notices.uploadedRenamedSingle', {
+					orig: renamedUploads[0].originalName,
+					name: renamedUploads[0].name
+				})
+			)
+		} else if (renamedUploads.length > 1) {
+			const fixedT = i18n.getFixedT(locale ?? getActiveLocale(i18n), 'fileBrowser')
+			setActionNotice(fixedT('notices.uploadedRenamedMulti', { count: renamedUploads.length }))
+		}
+	}, [browser, locale, transferSnapshot.uploads])
 
 	useEffect(() => {
 		if (!moveTargetPaths || moveTargetPaths.length === 0) {
@@ -691,14 +738,18 @@ export function FileBrowser<TMetadata = unknown>({
 	}, [adapter, moveTargetPaths])
 
 	async function createFolder() {
-		if (!newFolderName.trim()) {
+		const requestedName = newFolderName.trim()
+		if (!requestedName) {
 			return
 		}
 		setNewFolderError(null)
 		try {
-			await browser.createFolder(newFolderName)
+			const created = await browser.createFolder(requestedName)
 			setNewFolderName('')
 			setNewFolderOpen(false)
+			if (created.name !== requestedName) {
+				setActionNotice(t('fileBrowser:notices.createdFolderRenamed', { name: created.name }))
+			}
 		} catch (error) {
 			setNewFolderError(toErrorMessage(error))
 		}
@@ -790,8 +841,40 @@ export function FileBrowser<TMetadata = unknown>({
 		setMoveTargetPaths(paths)
 	}
 
-	function announceMove(count: number, toDir: string) {
-		setActionNotice(`Đã di chuyển ${formatItemCount(count)} đến ${getFileBrowserBasename(toDir) || rootLabel}`)
+	function announceMove(count: number, toDir: string, moveResult?: FileBrowserMoveResult | void) {
+		const destLabel = getFileBrowserBasename(toDir) || resolvedRootLabel
+		const renamedList = moveResult?.renamed ?? []
+		if (count === 1 && renamedList.length === 1) {
+			setActionNotice(
+				t('fileBrowser:notices.movedRenamedSingle', {
+					dest: destLabel,
+					name: renamedList[0].name
+				})
+			)
+			return
+		}
+		if (renamedList.length === 1) {
+			setActionNotice(
+				t('fileBrowser:notices.movedWithSingleRename', {
+					count,
+					dest: destLabel,
+					orig: renamedList[0].originalName,
+					name: renamedList[0].name
+				})
+			)
+			return
+		}
+		if (renamedList.length > 1) {
+			setActionNotice(
+				t('fileBrowser:notices.movedWithMultiRename', {
+					count,
+					dest: destLabel,
+					renamedCount: renamedList.length
+				})
+			)
+			return
+		}
+		setActionNotice(t('fileBrowser:notices.movedItems', { count, dest: destLabel }))
 	}
 
 	async function moveSelectedItems() {
@@ -801,9 +884,9 @@ export function FileBrowser<TMetadata = unknown>({
 		}
 		const count = paths.length
 		try {
-			await browser.movePathsTo(paths, moveDestination)
+			const moveResult = await browser.movePathsTo(paths, moveDestination)
 			setMoveTargetPaths(null)
-			announceMove(count, moveDestination)
+			announceMove(count, moveDestination, moveResult)
 		} catch (error) {
 			if (error instanceof FileBrowserBulkActionError) {
 				setMoveTargetPaths(null)
@@ -875,8 +958,8 @@ export function FileBrowser<TMetadata = unknown>({
 		event.stopPropagation()
 		endItemDrag()
 		try {
-			await browser.movePathsTo(paths, item.path)
-			announceMove(paths.length, item.path)
+			const moveResult = await browser.movePathsTo(paths, item.path)
+			announceMove(paths.length, item.path, moveResult)
 		} catch (error) {
 			if (error instanceof FileBrowserBulkActionError) {
 				setBulkFailure(error)
@@ -1046,13 +1129,23 @@ export function FileBrowser<TMetadata = unknown>({
 				candidates.map((candidate) => ({
 					fileName: candidate.file.name,
 					relativePath: candidate.relativePath,
-					reasons: [`Batch contains ${candidates.length} files; maximum is ${uploadPolicy.maxFilesPerBatch}`]
+					reasons: [
+						t('fileBrowser:uploadPolicy.batchLimitExceeded', {
+							count: candidates.length,
+							max: uploadPolicy.maxFilesPerBatch
+						})
+					]
 				}))
 			)
 			return
 		}
 
-		const { acceptedCandidates, rejectedCandidates } = applyUploadPolicy(candidates, uploadPolicy, browser.currentPath)
+		const { acceptedCandidates, rejectedCandidates } = applyUploadPolicy(
+			candidates,
+			uploadPolicy,
+			browser.currentPath,
+			t
+		)
 		if (rejectedCandidates.length > 0) {
 			setUploadRejections(rejectedCandidates)
 		}
@@ -1080,7 +1173,7 @@ export function FileBrowser<TMetadata = unknown>({
 				...conflictingCandidates.map((candidate) => ({
 					fileName: candidate.file.name,
 					relativePath: candidate.relativePath,
-					reasons: ['No upload conflict resolutions are enabled']
+					reasons: [t('fileBrowser:uploadPolicy.noConflictResolutions')]
 				}))
 			])
 			if (nonConflictingCandidates.length > 0) {
@@ -1107,7 +1200,7 @@ export function FileBrowser<TMetadata = unknown>({
 				...folderCandidates.map((candidate) => ({
 					fileName: candidate.file.name,
 					relativePath: candidate.relativePath,
-					reasons: ['Folder uploads require folder creation support']
+					reasons: [t('fileBrowser:uploadPolicy.folderUploadUnsupported')]
 				}))
 			])
 		}
@@ -1120,14 +1213,24 @@ export function FileBrowser<TMetadata = unknown>({
 
 		if (!adapter.createFolder) {
 			if (folders.length > 0) {
-				throw new FileBrowserAdapterError('not_supported', 'Folder uploads require folder creation support')
+				throw new FileBrowserAdapterError('not_supported', t('fileBrowser:uploadPolicy.folderUploadUnsupported'))
 			}
 			return 0
 		}
 
+		const existingFolderPaths = new Set(
+			browser.items.filter((item) => item.kind === 'folder').map((item) => item.path)
+		)
+
 		for (const folder of folders) {
+			const targetFolderPath = joinUploadRelativePath(browser.currentPath, folder)
+			if (existingFolderPaths.has(targetFolderPath) || (await uploadFolderExistsByListing(targetFolderPath))) {
+				existingFolderPaths.add(targetFolderPath)
+				continue
+			}
 			try {
-				await adapter.createFolder(joinUploadRelativePath(browser.currentPath, folder))
+				await adapter.createFolder(targetFolderPath)
+				existingFolderPaths.add(targetFolderPath)
 				createdFolders += 1
 			} catch (error) {
 				if (error instanceof FileBrowserAdapterError && error.code === 'conflict') {
@@ -1141,6 +1244,25 @@ export function FileBrowser<TMetadata = unknown>({
 			await browser.refresh()
 		}
 		return createdFolders
+	}
+
+	async function uploadFolderExistsByListing(path: string): Promise<boolean> {
+		const parentPath = getFileBrowserDirname(path)
+		let cursor: string | undefined
+
+		try {
+			do {
+				const result = await adapter.list(parentPath, { cursor })
+				if (result.items.some((item) => item.kind === 'folder' && item.path === path)) {
+					return true
+				}
+				cursor = result.cursor
+			} while (cursor)
+		} catch {
+			return false
+		}
+
+		return false
 	}
 
 	async function findUploadConflictPaths(candidates: FileBrowserUploadCandidate[]) {
@@ -1264,26 +1386,26 @@ export function FileBrowser<TMetadata = unknown>({
 
 	const viewToggle = (
 		<div
-			aria-label="Chế độ xem"
+			aria-label={t('fileBrowser:view.ariaLabel')}
 			className="flex shrink-0 overflow-hidden rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)]"
 			role="group"
 		>
 			<button
-				aria-label="Dạng danh sách"
+				aria-label={t('fileBrowser:view.list')}
 				aria-pressed={browser.view === 'list'}
 				className={segmentButton(browser.view === 'list')}
 				onClick={() => browser.setView('list')}
-				title="Dạng danh sách"
+				title={t('fileBrowser:view.list')}
 				type="button"
 			>
 				<List aria-hidden="true" className="size-4" strokeWidth={2} />
 			</button>
 			<button
-				aria-label="Dạng lưới"
+				aria-label={t('fileBrowser:view.grid')}
 				aria-pressed={browser.view === 'grid'}
 				className={segmentButton(browser.view === 'grid')}
 				onClick={() => browser.setView('grid')}
-				title="Dạng lưới"
+				title={t('fileBrowser:view.grid')}
 				type="button"
 			>
 				<LayoutGrid aria-hidden="true" className="size-4" strokeWidth={2} />
@@ -1294,27 +1416,27 @@ export function FileBrowser<TMetadata = unknown>({
 	const secondaryControls = (
 		<div className="flex min-w-0 flex-wrap items-center gap-3">
 			<SelectField
-				aria-label="Lọc tệp"
+				aria-label={t('fileBrowser:controls.filterAria')}
 				icon={ListFilter}
 				onChange={(event) => browser.setFilterKind(event.target.value as 'all' | 'files' | 'folders')}
 				value={browser.filterKind}
 			>
-				<option value="all">Tất cả định dạng</option>
-				<option value="folders">Thư mục</option>
-				<option value="files">Tệp tin</option>
+				<option value="all">{t('fileBrowser:controls.filterAll')}</option>
+				<option value="folders">{t('fileBrowser:controls.filterFolders')}</option>
+				<option value="files">{t('fileBrowser:controls.filterFiles')}</option>
 			</SelectField>
 			<SelectField
-				aria-label="Sắp xếp tệp"
+				aria-label={t('fileBrowser:controls.sortAria')}
 				icon={ArrowUpDown}
 				onChange={(event) => browser.setSortBy(event.target.value as 'name' | 'modifiedAt' | 'size')}
 				value={browser.sortBy}
 			>
-				<option value="name">Tên</option>
-				<option value="modifiedAt">Ngày sửa đổi</option>
-				<option value="size">Kích thước</option>
+				<option value="name">{t('fileBrowser:controls.sortName')}</option>
+				<option value="modifiedAt">{t('fileBrowser:controls.sortModifiedAt')}</option>
+				<option value="size">{t('fileBrowser:controls.sortSize')}</option>
 			</SelectField>
 			<button
-				aria-label="Đổi thứ tự sắp xếp"
+				aria-label={t('fileBrowser:controls.sortDirectionAria')}
 				className={toolButton(false)}
 				onClick={() => browser.setSortDirection((current) => (current === 'asc' ? 'desc' : 'asc'))}
 				type="button"
@@ -1337,7 +1459,7 @@ export function FileBrowser<TMetadata = unknown>({
 					type="button"
 				>
 					<FolderPlus aria-hidden="true" className="size-4" />
-					Thư mục mới
+					{t('fileBrowser:controls.newFolder')}
 				</button>
 			) : null}
 			{isNarrow ? (
@@ -1350,7 +1472,7 @@ export function FileBrowser<TMetadata = unknown>({
 					}}
 					type="button"
 				>
-					Chọn mục
+					{t('fileBrowser:controls.selectItems')}
 				</button>
 			) : null}
 			{isNarrow && !readOnly && browser.clipboard ? (
@@ -1362,7 +1484,7 @@ export function FileBrowser<TMetadata = unknown>({
 					}}
 					type="button"
 				>
-					Dán vào đây
+					{t('fileBrowser:controls.pasteHere')}
 				</button>
 			) : null}
 		</div>
@@ -1372,11 +1494,12 @@ export function FileBrowser<TMetadata = unknown>({
 		<ActionBar
 			canCopy={!readOnly && browser.capabilities.copy}
 			canCut={selectionWritable && browser.capabilities.move}
-			canDelete={selectionWritable}
+			canDelete={selectionWritable && canDelete}
 			canMove={selectionWritable && browser.capabilities.move}
 			canRename={selectionWritable && browser.capabilities.rename}
 			canDownload={canDownloadSelection}
 			itemCount={browser.filteredItems.length}
+			locale={locale}
 			onCopy={() => copySelectedItems()}
 			onCut={() => cutSelectedItems()}
 			onDelete={() => openDeleteConfirm()}
@@ -1451,16 +1574,17 @@ export function FileBrowser<TMetadata = unknown>({
 				{formatScreenReaderStatus({
 					currentPath: browser.currentPath,
 					itemCount: browser.filteredItems.length,
-					rootLabel,
+					rootLabel: resolvedRootLabel,
 					selectedCount: browser.selectedPaths.length,
-					status: browser.status
+					status: browser.status,
+					t
 				})}
 				{actionNotice ? ` ${actionNotice}.` : ''}
 			</div>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<input
 					accept={uploadPolicy?.allowedMimeTypes?.length ? uploadPolicy.allowedMimeTypes.join(',') : undefined}
-					aria-label="Upload files"
+					aria-label={t('fileBrowser:controls.uploadInputAria')}
 					multiple
 					onChange={(event) => void uploadInputFiles(event.target.files)}
 					ref={uploadInputRef}
@@ -1472,10 +1596,11 @@ export function FileBrowser<TMetadata = unknown>({
 						adapter={adapter}
 						breadcrumbs={(navigate) => (
 							<Breadcrumbs
+								locale={locale}
 								narrow={isNarrow}
 								onNavigate={(nextPath) => Promise.resolve(navigate(nextPath))}
 								path={openFile.item.path}
-								rootLabel={rootLabel}
+								rootLabel={resolvedRootLabel}
 							/>
 						)}
 						editor={getEditor(openFile.item)}
@@ -1501,7 +1626,7 @@ export function FileBrowser<TMetadata = unknown>({
 							{mobileSelection ? (
 								<div className="flex w-full min-w-0 items-center gap-[calc(var(--fb-gap)*2)]">
 									<button
-										aria-label="Thoát chọn"
+										aria-label={t('fileBrowser:selection.exitAria')}
 										className={`${toolButton(false)} border-transparent bg-transparent`}
 										onClick={exitMobileSelection}
 										type="button"
@@ -1509,14 +1634,14 @@ export function FileBrowser<TMetadata = unknown>({
 										<XIcon aria-hidden="true" className="size-4" />
 									</button>
 									<span className="mr-auto whitespace-nowrap text-[17px] font-bold">
-										Đã chọn {browser.selectedPaths.length}
+										{t('fileBrowser:selection.selectedCount', { count: browser.selectedPaths.length })}
 									</span>
 									<button
 										className={`${barButton('ghost')} font-semibold ${ACCENT_INK}`}
 										onClick={browser.selectAllLoaded}
 										type="button"
 									>
-										Chọn tất cả
+										{t('fileBrowser:selection.selectAll')}
 									</button>
 								</div>
 							) : (
@@ -1524,10 +1649,11 @@ export function FileBrowser<TMetadata = unknown>({
 									<div className={`flex min-w-0 items-center gap-3 ${isNarrow ? 'flex-1' : 'w-full'}`}>
 										<div className="min-w-0 flex-1">
 											<Breadcrumbs
+												locale={locale}
 												narrow={isNarrow}
 												onNavigate={(nextPath) => browser.navigate(nextPath, { source: 'breadcrumb' })}
 												path={browser.currentPath}
-												rootLabel={rootLabel}
+												rootLabel={resolvedRootLabel}
 											/>
 										</div>
 										{actionStatus}
@@ -1535,7 +1661,7 @@ export function FileBrowser<TMetadata = unknown>({
 									{isNarrow ? viewToggle : null}
 									{isNarrow ? (
 										<button
-											aria-label="Tùy chọn trình duyệt"
+											aria-label={t('fileBrowser:controls.browserOptionsAria')}
 											aria-expanded={toolbarOpen}
 											aria-haspopup="dialog"
 											className={toolButton(false)}
@@ -1557,10 +1683,10 @@ export function FileBrowser<TMetadata = unknown>({
 											strokeWidth={2}
 										/>
 										<input
-											aria-label="Tìm kiếm tệp"
+											aria-label={t('fileBrowser:controls.searchAria')}
 											className={`h-[var(--fb-control-h)] min-h-[var(--fb-control-h)] w-full min-w-0 rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface)] pl-9 pr-3 text-[16px] text-[var(--fb-text)] outline-none placeholder:text-[var(--fb-muted)] focus:border-[var(--fb-accent)] focus:ring-[3px] focus:ring-[color-mix(in_oklch,var(--fb-accent)_15%,transparent)] @min-[40rem]/fb:text-[var(--fb-font)] [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)] [@media(pointer:coarse)]:text-[16px] ${CONTROL_MOTION}`}
 											onChange={(event) => browser.setSearchQuery(event.target.value)}
-											placeholder="Tìm kiếm trong thư mục này"
+											placeholder={t('fileBrowser:controls.searchPlaceholder')}
 											type="search"
 											value={browser.searchQuery}
 										/>
@@ -1569,7 +1695,7 @@ export function FileBrowser<TMetadata = unknown>({
 									{!isNarrow && canUpload ? (
 										<button className={primaryButton()} onClick={() => uploadInputRef.current?.click()} type="button">
 											<Upload aria-hidden="true" className="size-4" />
-											Tải lên
+											{t('fileBrowser:controls.upload')}
 										</button>
 									) : null}
 								</div>
@@ -1578,7 +1704,7 @@ export function FileBrowser<TMetadata = unknown>({
 
 						{!isNarrow ? selectionActions : null}
 						{uploadRejections.length > 0 ? (
-							<UploadRejectionAlert onDismiss={() => setUploadRejections([])} rejections={uploadRejections} />
+							<UploadRejectionAlert locale={locale} onDismiss={() => setUploadRejections([])} rejections={uploadRejections} />
 						) : null}
 
 						<div
@@ -1590,19 +1716,32 @@ export function FileBrowser<TMetadata = unknown>({
 								if (path) setLastFocusedItemPath(path)
 							}}
 						>
+							{browser.status === 'loading' && browser.items.length > 0 ? (
+								<div
+									role="status"
+									aria-live="polite"
+									className="sticky top-2 z-20 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-1 text-xs font-medium text-[var(--fb-text)] shadow-sm"
+								>
+									<span
+										aria-hidden="true"
+										className="size-3.5 animate-spin rounded-full border-2 border-[var(--fb-accent)] border-t-transparent"
+									/>
+									<span>{t('fileBrowser:status.loading')}</span>
+								</div>
+							) : null}
 							{browser.status === 'loading' && browser.items.length === 0 ? (
-								<SkeletonGrid rootLabel={rootLabel} />
+								<SkeletonGrid rootLabel={resolvedRootLabel} />
 							) : browser.status === 'error' ? (
 								<StateMessage
 									icon={isAccessDeniedError(browser.error) ? 'lock' : 'error'}
-									title={getErrorState(browser.error).title}
-									value={getErrorState(browser.error).value}
+									title={getErrorState(browser.error, t).title}
+									value={getErrorState(browser.error, t).value}
 								/>
 							) : browser.filteredItems.length === 0 ? (
 								<StateMessage
 									icon="folder"
-									title={emptyState ? emptyState.title : 'Thư mục này trống'}
-									value={emptyState ? emptyState.description : 'Tạo thư mục hoặc tải tệp lên để bắt đầu.'}
+									title={emptyState ? emptyState.title : t('fileBrowser:status.emptyTitle')}
+									value={emptyState ? emptyState.description : t('fileBrowser:status.emptyDescription')}
 								/>
 							) : browser.view === 'grid' ? (
 								<FileGrid
@@ -1634,8 +1773,9 @@ export function FileBrowser<TMetadata = unknown>({
 									narrow={isNarrow}
 									selectionMode={mobileSelection}
 									onToggleItem={browser.toggleSelection}
+									locale={locale}
 									renderItemMeta={renderItemMeta}
-									rootLabel={rootLabel}
+									rootLabel={resolvedRootLabel}
 									selectedPaths={browser.selectedPaths}
 								/>
 							) : (
@@ -1667,8 +1807,9 @@ export function FileBrowser<TMetadata = unknown>({
 									narrow={isNarrow}
 									selectionMode={mobileSelection}
 									onToggleItem={browser.toggleSelection}
+									locale={locale}
 									renderItemMeta={renderItemMeta}
-									rootLabel={rootLabel}
+									rootLabel={resolvedRootLabel}
 									selectedPaths={browser.selectedPaths}
 								/>
 							)}
@@ -1679,8 +1820,8 @@ export function FileBrowser<TMetadata = unknown>({
 									<span className="grid size-[72px] place-items-center rounded-full bg-[var(--fb-accent)] text-[var(--fb-surface)]">
 										<Upload aria-hidden="true" className="size-8" strokeWidth={2} />
 									</span>
-									<span className={`text-[20px] font-bold ${ACCENT_INK}`}>Thả tệp để tải lên</span>
-									<span className="text-[var(--fb-font)] text-[var(--fb-muted)]">Thư mục giữ nguyên cấu trúc</span>
+									<span className={`text-[20px] font-bold ${ACCENT_INK}`}>{t('fileBrowser:status.dropTitle')}</span>
+									<span className="text-[var(--fb-font)] text-[var(--fb-muted)]">{t('fileBrowser:status.dropSubtitle')}</span>
 								</div>
 							) : null}
 						</div>
@@ -1690,7 +1831,7 @@ export function FileBrowser<TMetadata = unknown>({
 						>
 							{mobileSelection ? (
 								<div
-									aria-label="Thao tác chọn"
+									aria-label={t('fileBrowser:selection.actionsAria')}
 									className="flex w-full flex-wrap items-center gap-[calc(var(--fb-gap)*2)]"
 									role="toolbar"
 								>
@@ -1701,23 +1842,25 @@ export function FileBrowser<TMetadata = unknown>({
 										type="button"
 									>
 										<MoreHorizontal aria-hidden="true" className="size-4" />
-										Thao tác
+										{t('fileBrowser:selection.actionsButton')}
 									</button>
 								</div>
 							) : null}
 							<span>
-								{browser.filteredItems.length} mục
-								{browser.selectedPaths.length ? ` · Đã chọn ${browser.selectedPaths.length}` : ''}
+								{t('fileBrowser:selection.itemCount', { count: browser.filteredItems.length })}
+								{browser.selectedPaths.length
+									? t('fileBrowser:selection.itemSummarySelected', { count: browser.selectedPaths.length })
+									: ''}
 							</span>
 							{isNarrow && canUpload && !mobileSelection ? (
 								<button
-									aria-label="Tải lên"
+									aria-label={t('fileBrowser:controls.upload')}
 									className={`${primaryButton()} absolute bottom-[calc(var(--fb-gap)*14)] right-4 rounded-full px-5 shadow-[0_10px_24px_color-mix(in_oklch,var(--fb-accent)_35%,transparent)]`}
 									onClick={() => uploadInputRef.current?.click()}
 									type="button"
 								>
 									<Upload aria-hidden="true" className="size-5" />
-									Tải lên
+									{t('fileBrowser:controls.upload')}
 								</button>
 							) : null}
 							{browser.hasMore ? (
@@ -1726,7 +1869,7 @@ export function FileBrowser<TMetadata = unknown>({
 									onClick={() => void browser.loadMore()}
 									type="button"
 								>
-									Tải thêm
+									{t('fileBrowser:controls.loadMore')}
 								</button>
 							) : (
 								<span />
@@ -1737,12 +1880,12 @@ export function FileBrowser<TMetadata = unknown>({
 			</div>
 
 			{isNarrow && toolbarOpen ? (
-				<ActionSheet label="Tùy chọn trình duyệt" onClose={() => setToolbarOpen(false)}>
+				<ActionSheet label={t('fileBrowser:controls.browserOptionsAria')} onClose={() => setToolbarOpen(false)}>
 					{secondaryControls}
 				</ActionSheet>
 			) : null}
 			{mobileSelection && selectionActionsOpen ? (
-				<ActionSheet label="Thao tác mục đã chọn" onClose={() => setSelectionActionsOpen(false)}>
+				<ActionSheet label={t('fileBrowser:selection.actionsSheetLabel')} onClose={() => setSelectionActionsOpen(false)}>
 					<div
 						onClick={(event) => {
 							if ((event.target as Element).closest('button:not(:disabled)')) setSelectionActionsOpen(false)
@@ -1757,8 +1900,10 @@ export function FileBrowser<TMetadata = unknown>({
 				<ContextMenu
 					browser={browser}
 					canCreateFolder={canCreateFolder}
+					canDelete={canDelete}
 					canDownload={contextMenuCanDownload}
 					canUpload={canUpload}
+					locale={locale}
 					menu={contextMenu}
 					onClose={() => setContextMenu(null)}
 					onDelete={() => openDeleteConfirm(contextMenuTargetItems)}
@@ -1785,7 +1930,7 @@ export function FileBrowser<TMetadata = unknown>({
 			) : null}
 
 			{newFolderOpen ? (
-				<ResponsiveDialog label="Thư mục mới" narrow={isNarrow} onClose={() => setNewFolderOpen(false)}>
+				<ResponsiveDialog label={t('fileBrowser:dialogs.newFolder.label')} narrow={isNarrow} onClose={() => setNewFolderOpen(false)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[420px]`}
 						onSubmit={(event) => {
@@ -1793,12 +1938,12 @@ export function FileBrowser<TMetadata = unknown>({
 							void createFolder()
 						}}
 					>
-						<h2 className={DIALOG_TITLE}>Thư mục mới</h2>
+						<h2 className={DIALOG_TITLE}>{t('fileBrowser:dialogs.newFolder.title')}</h2>
 						<label className="mt-4 flex flex-col gap-1.5 text-[calc(var(--fb-font)-1px)] font-semibold">
-							Tên thư mục
+							{t('fileBrowser:dialogs.newFolder.fieldLabel')}
 							<input
 								aria-invalid={newFolderError ? true : undefined}
-								aria-label="Tên thư mục"
+								aria-label={t('fileBrowser:dialogs.newFolder.fieldLabel')}
 								className={textInput(Boolean(newFolderError))}
 								onChange={(event) => {
 									setNewFolderName(event.target.value)
@@ -1821,10 +1966,10 @@ export function FileBrowser<TMetadata = unknown>({
 								}}
 								type="button"
 							>
-								Hủy
+								{t('common:actions.cancel')}
 							</button>
 							<button className={primaryButton()} type="submit">
-								Tạo thư mục
+								{t('fileBrowser:dialogs.newFolder.submit')}
 							</button>
 						</div>
 					</form>
@@ -1832,7 +1977,7 @@ export function FileBrowser<TMetadata = unknown>({
 			) : null}
 
 			{renameItem ? (
-				<ResponsiveDialog label="Đổi tên mục" narrow={isNarrow} onClose={() => setRenameItem(null)}>
+				<ResponsiveDialog label={t('fileBrowser:dialogs.rename.label')} narrow={isNarrow} onClose={() => setRenameItem(null)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[420px]`}
 						onSubmit={(event) => {
@@ -1840,12 +1985,12 @@ export function FileBrowser<TMetadata = unknown>({
 							void renameSelectedItem()
 						}}
 					>
-						<h2 className={DIALOG_TITLE}>Đổi tên</h2>
+						<h2 className={DIALOG_TITLE}>{t('fileBrowser:dialogs.rename.title')}</h2>
 						<label className="mt-4 flex flex-col gap-1.5 text-[calc(var(--fb-font)-1px)] font-semibold">
-							Tên mới
+							{t('fileBrowser:dialogs.rename.fieldLabel')}
 							<input
 								aria-invalid={renameError ? true : undefined}
-								aria-label="Tên mới"
+								aria-label={t('fileBrowser:dialogs.rename.fieldLabel')}
 								className={textInput(Boolean(renameError))}
 								onChange={(event) => {
 									setRenameValue(event.target.value)
@@ -1869,10 +2014,10 @@ export function FileBrowser<TMetadata = unknown>({
 								}}
 								type="button"
 							>
-								Hủy
+								{t('common:actions.cancel')}
 							</button>
 							<button className={primaryButton()} type="submit">
-								Đổi tên mục
+								{t('fileBrowser:dialogs.rename.submit')}
 							</button>
 						</div>
 					</form>
@@ -1880,7 +2025,7 @@ export function FileBrowser<TMetadata = unknown>({
 			) : null}
 
 			{deleteTargetItems ? (
-				<ResponsiveDialog label="Xóa các mục đã chọn" narrow={isNarrow} onClose={() => setDeleteTargetItems(null)}>
+				<ResponsiveDialog label={t('fileBrowser:dialogs.delete.label')} narrow={isNarrow} onClose={() => setDeleteTargetItems(null)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[420px]`}
 						onSubmit={(event) => {
@@ -1891,8 +2036,8 @@ export function FileBrowser<TMetadata = unknown>({
 						<span className="grid size-11 place-items-center rounded-full bg-[var(--fb-danger-soft)] text-[var(--fb-danger)]">
 							<Trash2 aria-hidden="true" className="size-5" />
 						</span>
-						<h2 className={`${DIALOG_TITLE} mt-3.5`}>Xóa các mục đã chọn</h2>
-						<p className={DIALOG_BODY}>Hành động này sẽ xóa các mục đã chọn khỏi bộ nhớ lưu trữ.</p>
+						<h2 className={`${DIALOG_TITLE} mt-3.5`}>{t('fileBrowser:dialogs.delete.title')}</h2>
+						<p className={DIALOG_BODY}>{t('fileBrowser:dialogs.delete.body')}</p>
 						<ul
 							className={`m-0 mt-3 max-h-32 list-none overflow-auto rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-bg)] px-3 py-1.5 text-[calc(var(--fb-font)-1px)] ${SURFACE_MOTION}`}
 						>
@@ -1905,10 +2050,10 @@ export function FileBrowser<TMetadata = unknown>({
 						</ul>
 						<div className={DIALOG_ACTIONS}>
 							<button className={commandButton(false)} onClick={() => setDeleteTargetItems(null)} type="button">
-								Hủy
+								{t('common:actions.cancel')}
 							</button>
 							<button className={dangerButton()} type="submit">
-								Xóa đã chọn
+								{t('fileBrowser:dialogs.delete.submit')}
 							</button>
 						</div>
 					</form>
@@ -1916,7 +2061,7 @@ export function FileBrowser<TMetadata = unknown>({
 			) : null}
 
 			{moveTargetPaths ? (
-				<ResponsiveDialog label="Di chuyển các mục đã chọn" narrow={isNarrow} onClose={() => setMoveTargetPaths(null)}>
+				<ResponsiveDialog label={t('fileBrowser:dialogs.move.label')} narrow={isNarrow} onClose={() => setMoveTargetPaths(null)}>
 					<form
 						className={`${DIALOG_SURFACE} max-w-[480px]`}
 						onSubmit={(event) => {
@@ -1924,26 +2069,27 @@ export function FileBrowser<TMetadata = unknown>({
 							void moveSelectedItems()
 						}}
 					>
-						<h2 className={DIALOG_TITLE}>Di chuyển các mục đã chọn</h2>
-						<p className={`${DIALOG_BODY} mt-1`}>Chọn một thư mục đích từ cây thư mục.</p>
+						<h2 className={DIALOG_TITLE}>{t('fileBrowser:dialogs.move.title')}</h2>
+						<p className={`${DIALOG_BODY} mt-1`}>{t('fileBrowser:dialogs.move.body')}</p>
 						<MoveDestinationPicker
 							currentPath={browser.currentPath}
 							destinations={moveDestinations}
 							error={moveDestinationError}
+							locale={locale}
 							onSelect={setMoveDestination}
-							rootLabel={rootLabel}
+							rootLabel={resolvedRootLabel}
 							selectedPath={moveDestination}
 							status={moveDestinationStatus}
 						/>
 						<div className="mt-3 truncate text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-							Đích đến: {moveDestination}
+							{t('fileBrowser:dialogs.move.destination', { path: moveDestination })}
 						</div>
 						<div className={DIALOG_ACTIONS}>
 							<button className={commandButton(false)} onClick={() => setMoveTargetPaths(null)} type="button">
-								Hủy
+								{t('common:actions.cancel')}
 							</button>
 							<button className={primaryButton()} type="submit">
-								Di chuyển đến đây
+								{t('fileBrowser:dialogs.move.submit')}
 							</button>
 						</div>
 					</form>
@@ -1951,12 +2097,13 @@ export function FileBrowser<TMetadata = unknown>({
 			) : null}
 
 			{bulkFailure ? (
-				<BulkFailureDialog error={bulkFailure} narrow={isNarrow} onClose={() => setBulkFailure(null)} />
+				<BulkFailureDialog error={bulkFailure} locale={locale} narrow={isNarrow} onClose={() => setBulkFailure(null)} />
 			) : null}
 
 			{uploadConflictQueue ? (
 				<UploadConflictDialog
 					applyToAll={applyUploadResolution}
+					locale={locale}
 					narrow={isNarrow}
 					currentPath={browser.currentPath}
 					onApplyToAllChange={setApplyUploadResolution}
@@ -2088,7 +2235,8 @@ function isExcludedDestination(path: string, excludedPaths: string[]) {
 function applyUploadPolicy(
 	candidates: FileBrowserUploadCandidate[],
 	policy: FileBrowserUploadPolicy | undefined,
-	currentPath: string
+	currentPath: string,
+	t: TFunction<['fileBrowser', 'common']>
 ) {
 	if (!policy) {
 		return { acceptedCandidates: candidates, rejectedCandidates: [] }
@@ -2102,15 +2250,23 @@ function applyUploadPolicy(
 		const reasons: string[] = []
 
 		if (policy.maxFileSizeBytes !== undefined && candidate.file.size > policy.maxFileSizeBytes) {
-			reasons.push(`Kích thước tệp vượt quá ${formatBytes(policy.maxFileSizeBytes)}`)
+			reasons.push(t('fileBrowser:uploadPolicy.maxFileSize', { maxSize: formatBytes(policy.maxFileSizeBytes) }))
 		}
 
 		if (policy.allowedMimeTypes?.length && !isAllowedUploadType(candidate.file, policy.allowedMimeTypes)) {
-			reasons.push(`Định dạng tệp ${candidate.file.type || 'không xác định'} không được phép`)
+			reasons.push(
+				t('fileBrowser:uploadPolicy.disallowedMimeType', {
+					mimeType: candidate.file.type || t('fileBrowser:uploadPolicy.unknownMimeType')
+				})
+			)
 		}
 
 		if (policy.remainingQuotaBytes !== undefined && acceptedBytes + candidate.file.size > policy.remainingQuotaBytes) {
-			reasons.push(`Dung lượng tải lên vượt quá hạn mức còn lại là ${formatBytes(policy.remainingQuotaBytes)}`)
+			reasons.push(
+				t('fileBrowser:uploadPolicy.quotaExceeded', {
+					remaining: formatBytes(policy.remainingQuotaBytes)
+				})
+			)
 		}
 
 		const customReason = policy.validate?.(candidate, {
@@ -2178,6 +2334,7 @@ function FileGrid<TMetadata>({
 	narrow,
 	selectionMode,
 	onToggleItem,
+	locale,
 	renderItemMeta,
 	rootLabel
 }: {
@@ -2207,6 +2364,7 @@ function FileGrid<TMetadata>({
 	narrow: boolean
 	selectionMode: boolean
 	onToggleItem: (path: string) => void
+	locale?: SupportedLocale
 	renderItemMeta?: (item: FileNode<TMetadata>, context: { view: FileBrowserView }) => ReactNode
 	rootLabel: string
 }) {
@@ -2283,6 +2441,7 @@ function FileGrid<TMetadata>({
 							narrow={narrow}
 							selectionMode={selectionMode}
 							onToggle={() => onToggleItem(item.path)}
+							locale={locale}
 							renderItemMeta={renderItemMeta}
 							selected={selectedPaths.includes(item.path)}
 						/>
@@ -2319,6 +2478,7 @@ function FileCard<TMetadata>({
 	narrow,
 	selectionMode,
 	onToggle,
+	locale,
 	renderItemMeta
 }: {
 	active: boolean
@@ -2346,8 +2506,12 @@ function FileCard<TMetadata>({
 	narrow: boolean
 	selectionMode: boolean
 	onToggle: () => void
+	locale?: SupportedLocale
 	renderItemMeta?: (item: FileNode<TMetadata>, context: { view: FileBrowserView }) => ReactNode
 }) {
+	const { t, i18n: activeI18n } = useTranslation('fileBrowser', { i18n, lng: locale })
+	const activeLocale: SupportedLocale = locale ?? getActiveLocale(activeI18n)
+	const shortDate = formatShortDate(item.modifiedAt, activeLocale)
 	const longPress = useLongPress(onTouchMenu)
 
 	return (
@@ -2377,7 +2541,7 @@ function FileCard<TMetadata>({
 		>
 			<button
 				aria-checked={selected}
-				aria-label={`Chọn ${item.name}`}
+				aria-label={t('selection.selectItemAria', { name: item.name })}
 				role="checkbox"
 				className={`absolute z-10 grid place-items-center rounded-[5px] ${FOCUS_RING} ${
 					selectionMode
@@ -2399,6 +2563,7 @@ function FileCard<TMetadata>({
 				<ItemMenuButton
 					className="bg-[color-mix(in_oklch,var(--fb-surface)_85%,transparent)]"
 					item={item}
+					locale={locale}
 					narrow={narrow}
 					onOpen={(_, anchor) => onMenu(anchor)}
 					selected={selected}
@@ -2411,6 +2576,7 @@ function FileCard<TMetadata>({
 					item={item}
 					error={inlineRenameError}
 					label={inlineRenameLabel}
+					locale={locale}
 					onCancel={onInlineRenameCancel}
 					onChange={onInlineRenameChange}
 					onCommit={onInlineRenameCommit}
@@ -2431,12 +2597,12 @@ function FileCard<TMetadata>({
 			)}
 			{readOnlyItem ? (
 				<span className="-mt-1 flex items-center gap-1 text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-					<Lock aria-hidden="true" className="size-3.5" /> Chỉ đọc
+					<Lock aria-hidden="true" className="size-3.5" /> {t('table.readOnly')}
 				</span>
 			) : null}
 			<div className="flex min-w-0 gap-1 truncate text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-				<span>{item.kind === 'folder' ? 'Thư mục' : formatBytes(item.size ?? 0)}</span>
-				{formatShortDate(item.modifiedAt) ? <span>· {formatShortDate(item.modifiedAt)}</span> : null}
+				<span>{item.kind === 'folder' ? t('table.folderKind') : formatBytes(item.size ?? 0)}</span>
+				{shortDate ? <span>· {shortDate}</span> : null}
 			</div>
 			<ItemMeta item={item} renderItemMeta={renderItemMeta} view="grid" />
 		</div>
@@ -2471,6 +2637,7 @@ function InlineRenameInput<TMetadata>({
 	error,
 	item,
 	label,
+	locale,
 	onCancel,
 	onChange,
 	onCommit,
@@ -2479,15 +2646,17 @@ function InlineRenameInput<TMetadata>({
 	error: string | null
 	item: FileNode<TMetadata>
 	label: string
+	locale?: SupportedLocale
 	onCancel: () => void
 	onChange: (value: string) => void
 	onCommit: () => void
 	value: string
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	return (
 		<div className="min-w-0">
 			<input
-				aria-label={`Rename ${label || item.name}`}
+				aria-label={t('table.inlineRenameAria', { name: label || item.name })}
 				autoFocus
 				className={`h-8 w-full min-w-0 rounded-[calc(var(--fb-radius)-4px)] border-[1.5px] border-[var(--fb-accent)] bg-[var(--fb-surface)] px-2 text-[calc(var(--fb-font)-1px)] text-[var(--fb-text)] outline-none ring-[3px] ring-[color-mix(in_oklch,var(--fb-accent)_15%,transparent)] [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)] [@media(pointer:coarse)]:text-[16px] ${CONTROL_MOTION}`}
 				onBlur={onCommit}
@@ -2541,6 +2710,7 @@ function FileTable<TMetadata>({
 	narrow,
 	selectionMode,
 	onToggleItem,
+	locale,
 	renderItemMeta,
 	rootLabel
 }: {
@@ -2569,9 +2739,12 @@ function FileTable<TMetadata>({
 	narrow: boolean
 	selectionMode: boolean
 	onToggleItem: (path: string) => void
+	locale?: SupportedLocale
 	renderItemMeta?: (item: FileNode<TMetadata>, context: { view: FileBrowserView }) => ReactNode
 	rootLabel: string
 }) {
+	const { t, i18n: activeI18n } = useTranslation('fileBrowser', { i18n, lng: locale })
+	const activeLocale: SupportedLocale = locale ?? getActiveLocale(activeI18n)
 	const showCheckboxes = true
 	const selectedCount = browser.filteredItems.filter((item) => selectedPaths.includes(item.path)).length
 	const allSelected = selectedCount > 0 && selectedCount === browser.filteredItems.length
@@ -2621,7 +2794,7 @@ function FileTable<TMetadata>({
 						<th className={`${headCell} ${checkboxCell}`} scope="col">
 							<button
 								aria-checked={allSelected ? true : selectedCount > 0 ? 'mixed' : false}
-								aria-label={allSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả mục'}
+								aria-label={allSelected ? t('selection.deselectAllItemsAria') : t('selection.selectAllItemsAria')}
 								className={`grid place-items-center rounded-[5px] ${FOCUS_RING}`}
 								onClick={() => (allSelected ? browser.clearSelection() : browser.selectAllLoaded())}
 								role="checkbox"
@@ -2635,11 +2808,11 @@ function FileTable<TMetadata>({
 							</button>
 						</th>
 					) : null}
-					{sortHeader('Tên', 'name')}
-					{!narrow ? sortHeader('Kích thước', 'size', 'w-[140px] text-right') : null}
-					{!narrow ? sortHeader('Ngày sửa đổi', 'modifiedAt', 'w-[160px] text-right') : null}
+					{sortHeader(t('table.columns.name'), 'name')}
+					{!narrow ? sortHeader(t('table.columns.size'), 'size', 'w-[140px] text-right') : null}
+					{!narrow ? sortHeader(t('table.columns.modifiedAt'), 'modifiedAt', 'w-[160px] text-right') : null}
 					<th className={`${headCell} w-[calc(var(--fb-control-h)+var(--fb-cell-x))]`} scope="col">
-						<span className="sr-only">Thao tác</span>
+						<span className="sr-only">{t('table.columns.actions')}</span>
 					</th>
 				</tr>
 			</thead>
@@ -2678,7 +2851,7 @@ function FileTable<TMetadata>({
 								<td className={`${bodyCell} ${checkboxCell}`}>
 									<button
 										aria-checked={isSelected}
-										aria-label={`Select ${item.name}`}
+										aria-label={t('selection.selectItemAria', { name: item.name })}
 										className={`grid place-items-center rounded-[5px] ${selectionMode ? '-ml-3 size-[calc(var(--fb-gap)*11)]' : ''} ${FOCUS_RING}`}
 										data-fb-touch-control
 										onClick={(event) => {
@@ -2703,6 +2876,7 @@ function FileTable<TMetadata>({
 												item={item}
 												error={inlineRenameError}
 												label={inlineRenameLabel}
+												locale={locale}
 												onCancel={onInlineRenameCancel}
 												onChange={onInlineRenameChange}
 												onCommit={onInlineRenameCommit}
@@ -2721,14 +2895,14 @@ function FileTable<TMetadata>({
 												>
 													{item.name}
 												</button>
-												{itemReadOnly ? <ReadOnlyMark /> : null}
+												{itemReadOnly ? <ReadOnlyMark locale={locale} /> : null}
 											</span>
 										)}
 										<ItemMeta item={item} renderItemMeta={renderItemMeta} view="list" />
 										{narrow ? (
 											<div className="flex flex-wrap gap-x-3 text-[var(--fb-font-sm)] text-[var(--fb-muted)]">
-												<span>{item.kind === 'folder' ? 'Thư mục' : formatBytes(item.size ?? 0)}</span>
-												{item.modifiedAt ? <span>{formatModified(item.modifiedAt)}</span> : null}
+												<span>{item.kind === 'folder' ? t('table.folderKind') : formatBytes(item.size ?? 0)}</span>
+												{item.modifiedAt ? <span>{formatRelativeModified(item.modifiedAt, activeLocale, t)}</span> : null}
 											</div>
 										) : null}
 									</div>
@@ -2736,17 +2910,18 @@ function FileTable<TMetadata>({
 							</td>
 							{!narrow ? (
 								<td className={`${bodyCell} text-right text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]`}>
-									{item.kind === 'folder' ? 'Thư mục' : formatBytes(item.size ?? 0)}
+									{item.kind === 'folder' ? t('table.folderKind') : formatBytes(item.size ?? 0)}
 								</td>
 							) : null}
 							{!narrow ? (
 								<td className={`${bodyCell} text-right text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]`}>
-									{item.modifiedAt ? formatModified(item.modifiedAt) : '—'}
+									{item.modifiedAt ? formatRelativeModified(item.modifiedAt, activeLocale, t) : '—'}
 								</td>
 							) : null}
 							<td className={`${bodyCell} pl-0 text-right`}>
 								<ItemMenuButton
 									item={item}
+									locale={locale}
 									narrow={narrow}
 									onOpen={onItemMenu}
 									selected={isSelected}
@@ -2763,6 +2938,7 @@ function FileTable<TMetadata>({
 
 function ItemMenuButton<TMetadata>({
 	item,
+	locale,
 	narrow,
 	onOpen,
 	selected,
@@ -2770,16 +2946,18 @@ function ItemMenuButton<TMetadata>({
 	className = ''
 }: {
 	item: FileNode<TMetadata>
+	locale?: SupportedLocale
 	narrow: boolean
 	onOpen: (item: FileNode<TMetadata>, anchor: HTMLElement) => void
 	selected: boolean
 	tabIndex: number
 	className?: string
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	return (
 		<button
 			aria-haspopup="menu"
-			aria-label={`Thêm thao tác cho ${item.name}`}
+			aria-label={t('table.moreActionsAria', { name: item.name })}
 			className={`inline-grid size-[var(--fb-control-h)] place-items-center rounded-[calc(var(--fb-radius)-2px)] text-[var(--fb-muted)] hover:bg-[var(--fb-surface-2)] hover:text-[var(--fb-text)] ${
 				narrow || selected
 					? ''
@@ -2799,9 +2977,15 @@ function ItemMenuButton<TMetadata>({
 	)
 }
 
-function ReadOnlyMark() {
+function ReadOnlyMark({ locale }: { locale?: SupportedLocale }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	return (
-		<span className="inline-flex shrink-0 text-[var(--fb-muted)]" role="img" aria-label="Chỉ đọc" title="Chỉ đọc">
+		<span
+			className="inline-flex shrink-0 text-[var(--fb-muted)]"
+			role="img"
+			aria-label={t('table.readOnly')}
+			title={t('table.readOnly')}
+		>
 			<Lock aria-hidden="true" className="size-3.5" />
 		</span>
 	)
@@ -2815,8 +2999,10 @@ function TouchRow({ onLongPress, ...props }: React.ComponentProps<'tr'> & { onLo
 function ContextMenu<TMetadata>({
 	browser,
 	canCreateFolder,
+	canDelete,
 	canDownload,
 	canUpload,
+	locale,
 	menu,
 	onClose,
 	onDelete,
@@ -2837,8 +3023,10 @@ function ContextMenu<TMetadata>({
 }: {
 	browser: BrowserLike<TMetadata>
 	canCreateFolder: boolean
+	canDelete: boolean
 	canDownload: boolean
 	canUpload: boolean
+	locale?: SupportedLocale
 	menu: ContextMenuState<TMetadata>
 	onClose: () => void
 	onDelete: () => void
@@ -2857,6 +3045,7 @@ function ContextMenu<TMetadata>({
 	readOnly: boolean
 	selectionWritable: boolean
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	const isItemMenu = menu.target === 'item'
 	const single =
 		menu.target === 'item' && !(browser.selectedPaths.includes(menu.item.path) && browser.selectedPaths.length > 1)
@@ -2893,7 +3082,7 @@ function ContextMenu<TMetadata>({
 
 	const content = (
 		<div
-			aria-label={isItemMenu ? 'Thao tác mục' : 'Thao tác thư mục'}
+			aria-label={isItemMenu ? t('contextMenu.itemMenuAria') : t('contextMenu.folderMenuAria')}
 			className={`flex flex-col bg-[var(--fb-surface)] text-[var(--fb-font)] text-[var(--fb-text)] ${SURFACE_MOTION} ${
 				isSheet
 					? 'w-full'
@@ -2925,34 +3114,34 @@ function ContextMenu<TMetadata>({
 		>
 			{isItemMenu && single ? (
 				<ContextMenuButton onClick={() => run(() => onOpen(menu.item))}>
-					{menu.item.kind === 'folder' ? 'Mở' : 'Xem trước'}
+					{menu.item.kind === 'folder' ? t('contextMenu.open') : t('contextMenu.preview')}
 				</ContextMenuButton>
 			) : null}
 			{isItemMenu && single && canEdit ? (
-				<ContextMenuButton onClick={() => run(() => onEdit(menu.item))}>Chỉnh sửa</ContextMenuButton>
+				<ContextMenuButton onClick={() => run(() => onEdit(menu.item))}>{t('contextMenu.edit')}</ContextMenuButton>
 			) : null}
 			{isItemMenu && single && selectionWritable && browser.capabilities.rename ? (
-				<ContextMenuButton onClick={() => run(() => onRename(menu.item))}>Đổi tên</ContextMenuButton>
+				<ContextMenuButton onClick={() => run(() => onRename(menu.item))}>{t('contextMenu.rename')}</ContextMenuButton>
 			) : null}
 			{isItemMenu && selectionWritable && browser.capabilities.move ? (
-				<ContextMenuButton onClick={() => run(onMove)}>Di chuyển</ContextMenuButton>
+				<ContextMenuButton onClick={() => run(onMove)}>{t('contextMenu.move')}</ContextMenuButton>
 			) : null}
 			{isItemMenu && !readOnly && browser.capabilities.copy ? (
-				<ContextMenuButton onClick={() => run(onCopy)}>Sao chép</ContextMenuButton>
+				<ContextMenuButton onClick={() => run(onCopy)}>{t('contextMenu.copy')}</ContextMenuButton>
 			) : null}
 			{isItemMenu && selectionWritable && browser.capabilities.move ? (
-				<ContextMenuButton onClick={() => run(onCut)}>Cắt</ContextMenuButton>
+				<ContextMenuButton onClick={() => run(onCut)}>{t('contextMenu.cut')}</ContextMenuButton>
 			) : null}
 			{isItemMenu ? (
 				<>
 					<ContextMenuButton onClick={() => run(() => onCopyPath(menu.item))}>
 						{browser.selectedPaths.includes(menu.item.path) && browser.selectedPaths.length > 1
-							? 'Sao chép các đường dẫn'
-							: 'Sao chép đường dẫn'}
+							? t('contextMenu.copyPaths')
+							: t('contextMenu.copyPath')}
 					</ContextMenuButton>
-					{canDownload ? <ContextMenuButton onClick={() => run(onDownload)}>Tải xuống</ContextMenuButton> : null}
-					{selectionWritable ? <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-[var(--fb-border)]" /> : null}
-					{selectionWritable ? (
+					{canDownload ? <ContextMenuButton onClick={() => run(onDownload)}>{t('contextMenu.download')}</ContextMenuButton> : null}
+					{selectionWritable && canDelete ? <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-[var(--fb-border)]" /> : null}
+					{selectionWritable && canDelete ? (
 						<ContextMenuButton
 							danger
 							onClick={() => {
@@ -2960,25 +3149,25 @@ function ContextMenu<TMetadata>({
 								onClose()
 							}}
 						>
-							Xóa
+							{t('contextMenu.delete')}
 						</ContextMenuButton>
 					) : null}
 				</>
 			) : (
 				<>
 					{canCreateFolder ? (
-						<ContextMenuButton onClick={() => run(onNewFolder)}>Thư mục mới</ContextMenuButton>
+						<ContextMenuButton onClick={() => run(onNewFolder)}>{t('contextMenu.newFolder')}</ContextMenuButton>
 					) : null}
-					{canUpload ? <ContextMenuButton onClick={() => run(onUpload)}>Tải lên</ContextMenuButton> : null}
+					{canUpload ? <ContextMenuButton onClick={() => run(onUpload)}>{t('contextMenu.upload')}</ContextMenuButton> : null}
 					{!readOnly && browser.clipboard ? (
-						<ContextMenuButton onClick={() => run(onPaste)}>Dán vào đây</ContextMenuButton>
+						<ContextMenuButton onClick={() => run(onPaste)}>{t('contextMenu.paste')}</ContextMenuButton>
 					) : null}
 				</>
 			)}
 		</div>
 	)
 	return isSheet ? (
-		<ActionSheet label={isItemMenu ? 'Thao tác mục' : 'Thao tác thư mục'} onClose={onClose}>
+		<ActionSheet label={isItemMenu ? t('contextMenu.itemMenuAria') : t('contextMenu.folderMenuAria')} onClose={onClose}>
 			{content}
 		</ActionSheet>
 	) : (
@@ -3005,6 +3194,7 @@ function ContextMenuButton({ children, danger, onClick }: { children: string; da
 
 function UploadConflictDialog({
 	applyToAll,
+	locale,
 	narrow,
 	currentPath,
 	onApplyToAllChange,
@@ -3014,6 +3204,7 @@ function UploadConflictDialog({
 	resolutions
 }: {
 	applyToAll: boolean
+	locale?: SupportedLocale
 	narrow: boolean
 	currentPath: string
 	onApplyToAllChange: (value: boolean) => void
@@ -3022,22 +3213,30 @@ function UploadConflictDialog({
 	queue: UploadConflictQueue
 	resolutions: readonly FileBrowserUploadConflictResolution[]
 }) {
+	const { t } = useTranslation(FILE_BROWSER_COMMON_NS, { i18n, lng: locale })
 	const candidate = queue.candidates[queue.index]
 	const path = joinUploadRelativePath(currentPath, candidate.relativePath)
 	const conflictIndex = queue.conflictPaths.indexOf(path) + 1
 
 	return (
-		<ResponsiveDialog label="Xung đột tệp" narrow={narrow} onClose={onCancel}>
+		<ResponsiveDialog label={t('fileBrowser:dialogs.conflict.label')} narrow={narrow} onClose={onCancel}>
 			<div className={`${DIALOG_SURFACE} max-w-[480px]`}>
 				<div className="flex items-baseline justify-between gap-3">
-					<h2 className={DIALOG_TITLE}>Xung đột tệp</h2>
+					<h2 className={DIALOG_TITLE}>{t('fileBrowser:dialogs.conflict.title')}</h2>
 					<span className="shrink-0 text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]">
-						Xung đột {conflictIndex} / {queue.conflictPaths.length}
+						{t('fileBrowser:dialogs.conflict.progress', {
+							index: conflictIndex,
+							total: queue.conflictPaths.length
+						})}
 					</span>
 				</div>
-				<p className={DIALOG_BODY}>{candidate.relativePath} đã tồn tại trong thư mục này.</p>
+				<p className={DIALOG_BODY}>
+					{t('fileBrowser:dialogs.conflict.existsMessage', { path: candidate.relativePath })}
+				</p>
 				<div className="mt-4 flex min-w-0 flex-col gap-1 rounded-[var(--fb-radius)] border-[1.5px] border-[var(--fb-accent)] bg-[color-mix(in_oklch,var(--fb-accent-soft)_70%,var(--fb-surface))] p-3">
-					<span className={`text-[var(--fb-font-sm)] ${ACCENT_INK}`}>Đang tải lên</span>
+					<span className={`text-[var(--fb-font-sm)] ${ACCENT_INK}`}>
+						{t('fileBrowser:dialogs.conflict.uploadingBadge')}
+					</span>
 					<span className="truncate text-[var(--fb-font)] font-semibold">{candidate.file.name}</span>
 					<span className="text-[var(--fb-font-sm)] text-[var(--fb-muted)]">{formatBytes(candidate.file.size)}</span>
 				</div>
@@ -3048,7 +3247,7 @@ function UploadConflictDialog({
 						onChange={(event) => onApplyToAllChange(event.target.checked)}
 						type="checkbox"
 					/>
-					Áp dụng cho tất cả xung đột
+					{t('fileBrowser:dialogs.conflict.applyToAll')}
 				</label>
 				<div
 					className={`mt-6 flex flex-wrap justify-end gap-2 ${narrow ? 'flex-col [&>button]:w-full [&>button]:justify-center' : ''}`}
@@ -3058,7 +3257,7 @@ function UploadConflictDialog({
 						onClick={onCancel}
 						type="button"
 					>
-						Hủy
+						{t('common:actions.cancel')}
 					</button>
 					{resolutions.map((resolution) => (
 						<button
@@ -3067,7 +3266,7 @@ function UploadConflictDialog({
 							onClick={() => onResolve(resolution)}
 							type="button"
 						>
-							{formatUploadConflictResolution(resolution)}
+							{formatUploadConflictResolution(resolution, t)}
 						</button>
 					))}
 				</div>
@@ -3078,24 +3277,30 @@ function UploadConflictDialog({
 
 function BulkFailureDialog({
 	error,
+	locale,
 	narrow,
 	onClose
 }: {
 	error: FileBrowserBulkActionError
+	locale?: SupportedLocale
 	narrow: boolean
 	onClose: () => void
 }) {
+	const { t } = useTranslation(FILE_BROWSER_COMMON_NS, { i18n, lng: locale })
 	const completedCount = error.succeededPaths.length
 
 	return (
-		<ResponsiveDialog label="Lỗi xử lý hàng loạt" narrow={narrow} onClose={onClose}>
+		<ResponsiveDialog label={t('fileBrowser:dialogs.bulkFailure.label')} narrow={narrow} onClose={onClose}>
 			<div className={`${DIALOG_SURFACE} max-w-[440px]`}>
 				<div className="flex items-center gap-2.5">
 					<span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-[var(--fb-warn)]" />
-					<h2 className={DIALOG_TITLE}>Lỗi xử lý hàng loạt</h2>
+					<h2 className={DIALOG_TITLE}>{t('fileBrowser:dialogs.bulkFailure.title')}</h2>
 				</div>
 				<p className={DIALOG_BODY}>
-					Đã hoàn thành {completedCount} / {error.totalCount}
+					{t('fileBrowser:dialogs.bulkFailure.completed', {
+						completed: completedCount,
+						total: error.totalCount
+					})}
 				</p>
 				<ul
 					className={`m-0 mt-3 max-h-40 list-none overflow-auto rounded-[var(--fb-radius)] bg-[var(--fb-warn-soft)] px-3 py-2 text-[calc(var(--fb-font)-1px)] ${SURFACE_MOTION}`}
@@ -3111,7 +3316,7 @@ function BulkFailureDialog({
 				</ul>
 				<div className="mt-6 flex justify-end">
 					<button className={primaryButton()} onClick={onClose} type="button">
-						Đã hiểu
+						{t('common:actions.understood')}
 					</button>
 				</div>
 			</div>
@@ -3123,6 +3328,7 @@ function MoveDestinationPicker({
 	currentPath,
 	destinations,
 	error,
+	locale,
 	onSelect,
 	rootLabel,
 	selectedPath,
@@ -3131,32 +3337,45 @@ function MoveDestinationPicker({
 	currentPath: string
 	destinations: MoveDestination[]
 	error: string | null
+	locale?: SupportedLocale
 	onSelect: (path: string) => void
 	rootLabel: string
 	selectedPath: string
 	status: MoveDestinationStatus
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	return (
 		<div
 			className={`mt-4 flex max-h-72 flex-col gap-px overflow-auto rounded-[var(--fb-radius)] border border-[var(--fb-border)] p-1.5 ${SURFACE_MOTION}`}
 		>
 			<MoveDestinationButton
 				active={selectedPath === currentPath}
-				label="Thư mục hiện tại"
+				label={t('dialogs.move.currentFolderLabel')}
+				locale={locale}
 				onClick={() => onSelect(currentPath)}
 				path={currentPath}
 			/>
-			<MoveDestinationButton active={selectedPath === '/'} label={rootLabel} onClick={() => onSelect('/')} path="/" />
+			<MoveDestinationButton
+				active={selectedPath === '/'}
+				label={rootLabel}
+				locale={locale}
+				onClick={() => onSelect('/')}
+				path="/"
+			/>
 			{status === 'loading' ? (
-				<div className="px-2.5 py-3 text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]">Đang tải thư mục...</div>
+				<div className="px-2.5 py-3 text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]">
+					{t('dialogs.move.loadingDestinations')}
+				</div>
 			) : null}
 			{status === 'error' ? (
 				<div className="px-2.5 py-3 text-[calc(var(--fb-font)-1px)] text-[var(--fb-danger)]">
-					{error ?? 'Không thể tải thư mục'}
+					{error ?? t('dialogs.move.loadDestinationsError')}
 				</div>
 			) : null}
 			{status === 'ready' && destinations.length === 0 ? (
-				<div className="px-2.5 py-3 text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]">Không có thư mục nào khả dụng.</div>
+				<div className="px-2.5 py-3 text-[calc(var(--fb-font)-1px)] text-[var(--fb-muted)]">
+					{t('dialogs.move.noDestinations')}
+				</div>
 			) : null}
 			{destinations.map((destination) => (
 				<MoveDestinationButton
@@ -3164,6 +3383,7 @@ function MoveDestinationPicker({
 					depth={destination.depth}
 					key={destination.path}
 					label={destination.name}
+					locale={locale}
 					onClick={() => onSelect(destination.path)}
 					path={destination.path}
 				/>
@@ -3176,18 +3396,21 @@ function MoveDestinationButton({
 	active,
 	depth = 0,
 	label,
+	locale,
 	onClick,
 	path
 }: {
 	active: boolean
 	depth?: number
 	label: string
+	locale?: SupportedLocale
 	onClick: () => void
 	path: string
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	return (
 		<button
-			aria-label={`Thư mục đích ${path}`}
+			aria-label={t('dialogs.move.destinationAria', { path })}
 			className={`flex min-h-[34px] w-full min-w-0 items-center gap-2 rounded-[calc(var(--fb-radius)-2px)] pr-2 text-left text-[var(--fb-font)] ${FOCUS_RING} ${TOUCH_CONTROL} ${CONTROL_MOTION} ${
 				active ? `bg-[var(--fb-accent-soft)] font-semibold ${ACCENT_INK}` : 'hover:bg-[var(--fb-surface-2)]'
 			}`}
@@ -3214,6 +3437,7 @@ function ActionBar({
 	canCut,
 	canDelete,
 	canDownload,
+	locale,
 	onRename,
 	onMove,
 	onCopy,
@@ -3231,6 +3455,7 @@ function ActionBar({
 	canCut: boolean
 	canDelete: boolean
 	canDownload: boolean
+	locale?: SupportedLocale
 	onRename: () => void
 	onMove: () => void
 	onCopy: () => void
@@ -3240,61 +3465,62 @@ function ActionBar({
 	onSelectAll: () => void
 	onSelectNone: () => void
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	const hasSelection = selectedCount > 0
 
 	return (
 		<div
-			aria-label="Thao tác chọn"
+			aria-label={t('selection.actionsAria')}
 			className={`flex min-h-[var(--fb-bar-h)] min-w-0 flex-wrap items-center gap-2 px-[var(--fb-pad)] py-2 text-[calc(var(--fb-font)-1px)] ${SURFACE_MOTION}`}
 			role="toolbar"
 		>
 			<span className={`mr-1 whitespace-nowrap font-semibold ${hasSelection ? ACCENT_INK : 'text-[var(--fb-muted)]'}`}>
-				Đã chọn {selectedCount}
+				{t('selection.selectedCount', { count: selectedCount })}
 			</span>
 			{hasSelection && canDownload ? (
 				<button className={barButton()} onClick={onDownload} type="button">
 					<Download aria-hidden="true" className="size-3.5" />
-					Tải xuống
+					{t('contextMenu.download')}
 				</button>
 			) : null}
 			{hasSelection && canRename && selectedCount === 1 ? (
 				<button className={barButton()} onClick={() => onRename()} type="button">
 					<Pencil aria-hidden="true" className="size-3.5" />
-					Đổi tên
+					{t('contextMenu.rename')}
 				</button>
 			) : null}
 			{hasSelection && canMove ? (
 				<button className={barButton()} onClick={onMove} type="button">
 					<FolderInput aria-hidden="true" className="size-3.5" />
-					Di chuyển
+					{t('contextMenu.move')}
 				</button>
 			) : null}
 			{hasSelection && canCopy ? (
 				<button className={barButton()} onClick={onCopy} type="button">
 					<CopyIcon aria-hidden="true" className="size-3.5" />
-					Sao chép
+					{t('contextMenu.copy')}
 				</button>
 			) : null}
 			{hasSelection && canCut ? (
 				<button className={barButton()} onClick={onCut} type="button">
 					<Scissors aria-hidden="true" className="size-3.5" />
-					Cắt
+					{t('contextMenu.cut')}
 				</button>
 			) : null}
 			{hasSelection && canDelete ? (
 				<button className={barButton('danger')} onClick={onDelete} type="button">
 					<Trash2 aria-hidden="true" className="size-3.5" />
-					Xóa
+					{t('contextMenu.delete')}
 				</button>
 			) : null}
 			<span className="ml-auto flex items-center gap-1">
 				<button className={barButton('ghost')} disabled={itemCount === 0} onClick={onSelectAll} type="button">
 					<CheckSquare aria-hidden="true" className="size-3.5" />
-					Chọn tất cả
+					{t('selection.selectAll')}
 				</button>
 				<button className={barButton('ghost')} disabled={!hasSelection} onClick={onSelectNone} type="button">
 					<XIcon aria-hidden="true" className="size-3.5" />
-					Bỏ chọn tất cả
+					{t('selection.selectNone')}
 				</button>
 			</span>
 		</div>
@@ -3305,13 +3531,16 @@ function Breadcrumbs({
 	path,
 	onNavigate,
 	rootLabel,
-	narrow
+	narrow,
+	locale
 }: {
 	path: string
 	onNavigate: (path: string) => Promise<void>
 	rootLabel: string
 	narrow: boolean
+	locale?: SupportedLocale
 }) {
+	const { t } = useTranslation('fileBrowser', { i18n, lng: locale })
 	const [ancestorsOpen, setAncestorsOpen] = useState(false)
 	const [fit, setFit] = useState<BreadcrumbFit | null>(null)
 	const listRef = useRef<HTMLDivElement>(null)
@@ -3366,10 +3595,10 @@ function Breadcrumbs({
 	const crumbText = `rounded-[calc(var(--fb-radius)-4px)] px-0.5 py-1 [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)]`
 
 	return (
-		<nav aria-label="Đường dẫn thư mục" className="flex min-w-0 max-w-full items-center gap-1 text-[var(--fb-font)]">
+		<nav aria-label={t('breadcrumbs.navAria')} className="flex min-w-0 max-w-full items-center gap-1 text-[var(--fb-font)]">
 			{narrow && parts.length > 0 ? (
 				<button
-					aria-label="Thư mục cha"
+					aria-label={t('breadcrumbs.parentAria')}
 					className={`${toolButton(false)} -ml-2 border-transparent bg-transparent text-[var(--fb-text)]`}
 					onClick={() => void onNavigate(getFileBrowserDirname(path))}
 					type="button"
@@ -3408,21 +3637,21 @@ function Breadcrumbs({
 								<button
 									aria-expanded={ancestorsOpen}
 									aria-haspopup={narrow ? 'dialog' : 'menu'}
-									aria-label="Đường dẫn thu gọn"
+									aria-label={t('breadcrumbs.collapsedAria')}
 									className={`inline-flex h-[26px] min-w-[26px] items-center justify-center rounded-[calc(var(--fb-radius)-4px)] px-1.5 text-[calc(var(--fb-font)-1px)] hover:text-[var(--fb-text)] ${FOCUS_RING} ${TOUCH_CONTROL} ${CONTROL_MOTION} ${
 										ancestorsOpen && !narrow
 											? `bg-[var(--fb-accent-soft)] ${ACCENT_INK}`
 											: 'bg-[var(--fb-surface-2)] text-[var(--fb-muted)]'
 									}`}
 									onClick={() => setAncestorsOpen((open) => !open)}
-									title={`${crumb.hidden.length} thư mục ẩn`}
+									title={t('breadcrumbs.hiddenTitle', { count: crumb.hidden.length })}
 									type="button"
 								>
 									…
 								</button>
 								{ancestorsOpen && !narrow ? (
 									<div
-										aria-label="Các thư mục ẩn"
+										aria-label={t('breadcrumbs.hiddenMenuAria')}
 										className="absolute left-0 top-[calc(100%+6px)] z-50 flex max-h-[min(360px,60dvh)] w-max min-w-[200px] max-w-[min(420px,80vw)] flex-col overflow-y-auto rounded-[calc(var(--fb-radius)+2px)] border border-[var(--fb-border)] bg-[var(--fb-surface)] p-1.5 shadow-[var(--fb-shadow,0_12px_32px_color-mix(in_oklch,black_35%,transparent))]"
 										onKeyDown={(event) => {
 											if (event.key === 'Escape' || event.key === 'Tab') {
@@ -3480,7 +3709,7 @@ function Breadcrumbs({
 				))}
 			</div>
 			{ancestorsOpen && narrow ? (
-				<ActionSheet label="Đường dẫn thư mục" onClose={() => setAncestorsOpen(false)}>
+				<ActionSheet label={t('breadcrumbs.sheetLabel')} onClose={() => setAncestorsOpen(false)}>
 					<div className="flex min-w-0 flex-col">
 						{crumbs.map((crumb) => (
 							<button
@@ -3628,21 +3857,24 @@ function StateMessage({
 }
 
 function UploadRejectionAlert({
+	locale,
 	onDismiss,
 	rejections
 }: {
+	locale?: SupportedLocale
 	onDismiss: () => void
 	rejections: FileBrowserUploadRejection[]
 }) {
+	const { t } = useTranslation(FILE_BROWSER_COMMON_NS, { i18n, lng: locale })
 	return (
 		<div
-			aria-label="Tải lên bị từ chối"
+			aria-label={t('fileBrowser:uploadPolicy.rejectedAria')}
 			className="mx-[var(--fb-pad)] mb-2 min-w-0 rounded-[calc(var(--fb-radius)+2px)] border border-[var(--fb-border)] bg-[var(--fb-surface)] p-4 text-[calc(var(--fb-font)-1px)] text-[var(--fb-text)] [overflow-wrap:anywhere]"
 			role="alert"
 		>
 			<div className="flex items-start gap-3">
 				<div className="min-w-0 flex-1">
-					<div className="text-[var(--fb-font)] font-bold">Tải lên bị từ chối</div>
+					<div className="text-[var(--fb-font)] font-bold">{t('fileBrowser:uploadPolicy.rejectedTitle')}</div>
 					<ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
 						{rejections.map((rejection) => (
 							<li
@@ -3658,8 +3890,8 @@ function UploadRejectionAlert({
 						))}
 					</ul>
 				</div>
-				<button aria-label="Bỏ qua cảnh báo từ chối tải lên" className={barButton()} onClick={onDismiss} type="button">
-					Bỏ qua
+				<button aria-label={t('fileBrowser:uploadPolicy.dismissAria')} className={barButton()} onClick={onDismiss} type="button">
+					{t('common:actions.dismiss')}
 				</button>
 			</div>
 		</div>
@@ -3722,17 +3954,17 @@ function getDraggedPaths(dataTransfer: DataTransfer) {
 	}
 }
 
-function getErrorState(error: Error | null) {
+function getErrorState(error: Error | null, t: TFunction<['fileBrowser', 'common']>) {
 	if (isAccessDeniedError(error)) {
 		return {
-			title: 'Từ chối truy cập',
-			value: error?.message ?? 'Bạn không có quyền truy cập vào thư mục này.'
+			title: t('fileBrowser:status.accessDeniedTitle'),
+			value: error?.message ?? t('fileBrowser:status.accessDeniedFallback')
 		}
 	}
 
 	return {
-		title: 'Không thể tải thư mục này',
-		value: error?.message ?? 'Lỗi không xác định'
+		title: t('fileBrowser:status.loadErrorTitle'),
+		value: error?.message ?? t('common:states.unknownError')
 	}
 }
 
@@ -3767,10 +3999,6 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
 	return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)
 }
 
-function formatItemCount(count: number) {
-	return `${count} mục`
-}
-
 function normalizeUploadConflictResolutions(resolutions: readonly FileBrowserUploadConflictResolution[]) {
 	return Array.from(
 		new Set(
@@ -3781,11 +4009,16 @@ function normalizeUploadConflictResolutions(resolutions: readonly FileBrowserUpl
 	)
 }
 
-function formatUploadConflictResolution(resolution: FileBrowserUploadConflictResolution) {
+function formatUploadConflictResolution(
+	resolution: FileBrowserUploadConflictResolution,
+	t: TFunction<['fileBrowser', 'common']>
+) {
 	if (resolution === 'keep-both') {
-		return 'Giữ cả hai'
+		return t('fileBrowser:dialogs.conflict.resolutions.keepBoth')
 	}
-	return resolution === 'replace' ? 'Ghi đè' : 'Bỏ qua'
+	return resolution === 'replace'
+		? t('fileBrowser:dialogs.conflict.resolutions.replace')
+		: t('fileBrowser:dialogs.conflict.resolutions.skip')
 }
 
 function canDownloadItems<TMetadata>(items: FileNode<TMetadata>[], supportsBulkDownload: boolean) {
@@ -3797,16 +4030,23 @@ function formatScreenReaderStatus({
 	itemCount,
 	rootLabel,
 	selectedCount,
-	status
+	status,
+	t
 }: {
 	currentPath: string
 	itemCount: number
 	rootLabel: string
 	selectedCount: number
 	status: string
+	t: TFunction<['fileBrowser', 'common']>
 }) {
 	const folderName = currentPath === '/' ? rootLabel : (currentPath.split('/').filter(Boolean).at(-1) ?? rootLabel)
-	return `${folderName} ${status}. ${itemCount} mục. Đã chọn ${selectedCount} mục.`
+	return t('fileBrowser:status.screenReader', {
+		folderName,
+		status,
+		itemCount,
+		selectedCount
+	})
 }
 
 const FOCUS_RING =
@@ -3975,26 +4215,4 @@ function SelectionMark({
 			) : null}
 		</span>
 	)
-}
-
-function formatModified(value: string) {
-	const date = new Date(value)
-	if (Number.isNaN(date.getTime())) return '—'
-	const now = new Date()
-	const startOfDay = (target: Date) => new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
-	const dayDelta = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
-	if (dayDelta === 0) return `Hôm nay, ${date.toLocaleTimeString('vi-VN', { hour: 'numeric', minute: '2-digit' })}`
-	if (dayDelta === 1) return 'Hôm qua'
-	return date.toLocaleDateString(
-		'vi-VN',
-		date.getFullYear() === now.getFullYear()
-			? { month: 'numeric', day: 'numeric' }
-			: { year: 'numeric', month: 'numeric', day: 'numeric' }
-	)
-}
-
-function formatShortDate(value: string | undefined) {
-	if (!value) return null
-	const date = new Date(value)
-	return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString('vi-VN', { month: 'numeric', day: 'numeric' })
 }

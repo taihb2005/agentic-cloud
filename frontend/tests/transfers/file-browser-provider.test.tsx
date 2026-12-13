@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { FileBrowserAdapter, FileBrowserUploadOptions, FileNode } from '@/index'
+import { i18n } from '@/i18n'
 import { FileBrowserProvider, useTransferSnapshot, useTransfers } from '@/transfers/file-browser-provider'
 import { TransferManager } from '@/transfers/transfer-manager'
 
@@ -33,8 +34,9 @@ function EnqueueProbe({ adapter }: { adapter: FileBrowserAdapter }) {
 }
 
 describe('FileBrowserProvider', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		window.localStorage.clear()
+		await i18n.changeLanguage('en')
 	})
 
 	afterEach(() => {
@@ -566,5 +568,37 @@ describe('FileBrowserProvider', () => {
 
 		await waitFor(() => expect(screen.getByLabelText('Upload status')).toHaveTextContent('completed'))
 		expect(upload).toHaveBeenCalledWith('/demo.bin', expect.any(File), expect.any(Object))
+	})
+
+	test('floating widget notifies the user when an upload fails and is removed from the queue', async () => {
+		const user = userEvent.setup()
+		const adapter: FileBrowserAdapter = {
+			list: vi.fn(),
+			createFolder: vi.fn(),
+			delete: vi.fn(),
+			signedUrl: vi.fn(),
+			upload: vi.fn(() => Promise.reject(new Error('Mất kết nối mạng')))
+		}
+		const manager = new TransferManager()
+
+		render(
+			<FileBrowserProvider locale="vi" manager={manager}>
+				<div />
+			</FileBrowserProvider>
+		)
+
+		manager.enqueueUpload({
+			adapter,
+			destinationPath: '/broken.bin',
+			file: fileOfSize('broken.bin', 10)
+		})
+
+		const alert = await screen.findByRole('alert')
+		expect(alert).toHaveTextContent('broken.bin')
+		expect(alert).toHaveTextContent('Tải lên thất bại (đã xóa khỏi hàng đợi): Mất kết nối mạng')
+		expect(manager.getSnapshot().uploads).toEqual([])
+
+		await user.click(screen.getByRole('button', { name: 'Đóng thông báo lỗi broken.bin' }))
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 	})
 })

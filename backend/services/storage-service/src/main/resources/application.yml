@@ -39,7 +39,6 @@ app:
   frontend_host: ${FRONTEND_HOST:localhost}
   frontend_port: ${FRONTEND_PORT:5000}
   minio:
-    enabled: ${STORAGE_MINIO_ENABLED:${MINIO_ENABLED:true}}
     endpoint: ${STORAGE_MINIO_ENDPOINT}
     access-key: ${STORAGE_MINIO_ROOT_USER}
     secret-key: ${STORAGE_MINIO_ROOT_PASSWORD}
@@ -66,14 +65,8 @@ app:
         user-deleted: "${USER_DELETED_TOPIC:user.events.user-deleted}"
       storage-service:
         node-permanent-delete: "${NODE_PERMANENT_DELETE_TOPIC:storage.node.node-permanent-delete}"
-        minio-events: "${STORAGE_MINIO_EVENTS_TOPIC:minio.events.object-created}"
+        minio-events: "${STORAGE_MINIO_EVENTS_TOPIC:minio.events}"
 
-  cors:
-    allowed-origins: ${STORAGE_CORS_ALLOWED_ORIGINS}
-    allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
-    allowed-headers: "*"
-    allow-credentials: true
-    max-age: 3600
 
 # Actuator
 management:
@@ -98,5 +91,3 @@ logging:
   level:
     root: INFO
     vn.edu.hust.kat.storageservice: DEBUG
-  pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level [%X{requestId}] %logger{36} - %msg%n"

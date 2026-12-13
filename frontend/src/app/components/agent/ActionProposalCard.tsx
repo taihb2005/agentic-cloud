@@ -1,13 +1,11 @@
 import React from 'react'
 import { Check, CheckCircle2, Loader2, ShieldAlert, X, XCircle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import type { ActionProposalDto } from '../../../adapters/agentic-cloud/types'
+import { i18n } from '../../../i18n'
 import type { ProposalDecisionStatus } from '../../context/AgentChatContext'
 
-const ACTION_TYPE_LABELS: Record<string, string> = {
-	HARD_DELETE: 'Xóa vĩnh viễn',
-	PUBLIC_SHARE: 'Chia sẻ công khai',
-	SENSITIVE_ACTION: 'Thao tác nhạy cảm'
-}
+const ACTION_TYPE_KEYS = new Set(['HARD_DELETE', 'PUBLIC_SHARE', 'SENSITIVE_ACTION'])
 
 export const ActionProposalCard: React.FC<{
 	proposal: ActionProposalDto
@@ -16,7 +14,10 @@ export const ActionProposalCard: React.FC<{
 	onApprove: (proposal: ActionProposalDto) => void
 	onReject: (proposal: ActionProposalDto) => void
 }> = ({ proposal, status, disabled = false, onApprove, onReject }) => {
-	const actionLabel = ACTION_TYPE_LABELS[proposal.action_type] || proposal.action_type
+	const { t } = useTranslation('agent', { i18n })
+	const actionLabel = ACTION_TYPE_KEYS.has(proposal.action_type)
+		? t(`proposal.types.${proposal.action_type as 'HARD_DELETE' | 'PUBLIC_SHARE' | 'SENSITIVE_ACTION'}`)
+		: proposal.action_type
 	const isDanger = proposal.action_type === 'HARD_DELETE'
 	const isSubmitting = status === 'SUBMITTING'
 
@@ -54,7 +55,9 @@ export const ActionProposalCard: React.FC<{
 
 				<div className="min-w-0 flex-1">
 					<div className="flex flex-wrap items-center gap-1.5">
-						<span className="font-bold text-[var(--fb-text)]">Yêu cầu xác nhận: {actionLabel}</span>
+						<span className="font-bold text-[var(--fb-text)]">
+							{t('proposal.title', { label: actionLabel })}
+						</span>
 					</div>
 
 					{proposal.description && (
@@ -63,7 +66,7 @@ export const ActionProposalCard: React.FC<{
 
 					{proposal.target_node_ids && proposal.target_node_ids.length > 0 && (
 						<div className="mt-1.5 flex flex-wrap items-center gap-1">
-							<span className="text-[11px] text-gray-500 dark:text-neutral-400">Đối tượng:</span>
+							<span className="text-[11px] text-gray-500 dark:text-neutral-400">{t('proposal.targetsLabel')}</span>
 							{proposal.target_node_ids.map((nodeId) => (
 								<code
 									key={nodeId}
@@ -86,7 +89,7 @@ export const ActionProposalCard: React.FC<{
 								}`}
 							>
 								{isSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-								<span>Xác nhận thực thi</span>
+								<span>{t('proposal.approveButton')}</span>
 							</button>
 
 							<button
@@ -96,18 +99,18 @@ export const ActionProposalCard: React.FC<{
 								className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--fb-border-strong)] bg-[var(--fb-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--fb-text)] transition-colors hover:bg-[var(--fb-surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-accent)] disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<X className="size-3.5" />
-								<span>Từ chối</span>
+								<span>{t('proposal.rejectButton')}</span>
 							</button>
 						</div>
 					) : status === 'APPROVED' ? (
 						<div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
 							<CheckCircle2 className="size-3.5" />
-							<span>Đã xác nhận</span>
+							<span>{t('proposal.approvedBadge')}</span>
 						</div>
 					) : (
 						<div className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 dark:text-neutral-400">
 							<XCircle className="size-3.5" />
-							<span>Đã hủy bỏ</span>
+							<span>{t('proposal.rejectedBadge')}</span>
 						</div>
 					)}
 				</div>

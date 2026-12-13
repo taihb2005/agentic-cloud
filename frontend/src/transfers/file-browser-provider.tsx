@@ -2,7 +2,10 @@ import { ChevronDown, ChevronUp, Download, Pause, Play, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PropsWithChildren } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { getFileBrowserBasename } from '../core/path'
+import { i18n, type SupportedLocale } from '../i18n'
 import { TransferManager } from './transfer-manager'
 import { ResponsiveDialog, useNarrowViewport } from '../components/responsive'
 import type {
@@ -10,6 +13,7 @@ import type {
 	ResumeRestoredUploadInput,
 	TransferManagerOptions,
 	TransferSnapshot,
+	UploadErrorNotice,
 	UploadTransfer,
 	UploadTransferGroup
 } from './transfer-manager'
@@ -29,6 +33,7 @@ export type FileBrowserProviderProps = PropsWithChildren<{
 		upload: UploadTransfer
 	) => Omit<ResumeRestoredUploadInput, 'id'> | Promise<Omit<ResumeRestoredUploadInput, 'id'> | undefined> | undefined
 	showFloatingWidget?: boolean
+	locale?: SupportedLocale
 }>
 
 export function FileBrowserProvider({
@@ -36,8 +41,14 @@ export function FileBrowserProvider({
 	manager,
 	options,
 	resolveRestoredUpload,
-	showFloatingWidget = true
+	showFloatingWidget = true,
+	locale
 }: FileBrowserProviderProps) {
+	useEffect(() => {
+		if (locale && i18n.language !== locale) {
+			void i18n.changeLanguage(locale)
+		}
+	}, [locale])
 	const [providerManager] = useState(() => manager ?? new TransferManager(withDefaultStorage(options)))
 	const transferManager = manager ?? providerManager
 	const snapshot = useTransfersSnapshot(transferManager)
@@ -97,7 +108,7 @@ function useTransfersSnapshot(manager: TransferManager): TransferSnapshot {
 	return useSyncExternalStore(
 		(listener) => manager.subscribe(listener),
 		() => manager.getSnapshot(),
-		() => ({ uploads: [], downloads: [] })
+		() => ({ uploads: [], downloads: [], uploadErrors: [] })
 	)
 }
 
@@ -131,7 +142,10 @@ function withDefaultStorage(options: TransferManagerOptions | undefined): Transf
 	}
 }
 
+const TRANSFERS_COMMON_NS = ['transfers', 'common'] as const
+
 function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManager; snapshot: TransferSnapshot }) {
+	const { t } = useTranslation(TRANSFERS_COMMON_NS, { i18n })
 	const narrow = useNarrowViewport()
 	const [expanded, setExpanded] = useState<boolean | null>(null)
 	const [dismissed, setDismissed] = useState(false)
@@ -143,9 +157,10 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 	const downloads = snapshot.downloads.filter((download) =>
 		['preparing', 'warning', 'ready', 'failed'].includes(download.status)
 	)
+	const uploadErrors = snapshot.uploadErrors
 
-	// Tự động hiển thị lại khi có tiến trình tải lên/xuống mới
-	const totalTransfers = activeUploads.length + downloads.length
+	// Tự động hiển thị lại khi có tiến trình tải lên/xuống hoặc lỗi mới
+	const totalTransfers = activeUploads.length + downloads.length + uploadErrors.length
 	const prevCountRef = useRef(totalTransfers)
 	useEffect(() => {
 		if (totalTransfers > prevCountRef.current) {
@@ -154,23 +169,29 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 		prevCountRef.current = totalTransfers
 	}, [totalTransfers])
 
-	if (dismissed || (activeUploads.length === 0 && downloads.length === 0)) {
+	if (dismissed || (activeUploads.length === 0 && downloads.length === 0 && uploadErrors.length === 0)) {
 		return null
 	}
 
+	const activeCount = activeUploads.length + downloads.length
+	const headerSummary =
+		activeCount > 0 && uploadErrors.length > 0
+			? t('transfers:widget.summaryActiveAndErrors', { activeCount, errorCount: uploadErrors.length })
+			: activeCount > 0
+				? t('transfers:widget.summaryActive', { activeCount })
+				: t('transfers:widget.summaryErrors', { errorCount: uploadErrors.length })
+
 	const content = (
 		<aside
-			aria-label="Truyền tệp"
+			aria-label={t('transfers:widget.ariaLabel')}
 			className={`fixed bottom-[calc(env(safe-area-inset-bottom)+var(--fb-gap)*28)] right-[max(calc(var(--fb-gap)*3),env(safe-area-inset-right))] z-50 flex max-h-[50dvh] max-w-[calc(100%-var(--fb-gap)*6)] flex-col rounded-[calc(var(--fb-radius)+2px)] border border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 py-3.5 text-[13px] text-[var(--fb-text)] shadow-[0_12px_32px_color-mix(in_oklch,var(--fb-text)_12%,transparent)] sm:bottom-[calc(env(safe-area-inset-bottom)+var(--fb-gap)*5)] sm:right-[max(calc(var(--fb-gap)*5),env(safe-area-inset-right))] ${isExpanded ? 'w-[320px]' : 'w-auto'} ${WIDGET_SURFACE_MOTION}`}
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2">
-				<div className="font-bold">Truyền tệp</div>
-				<div className="ml-auto text-[12px] text-[var(--fb-muted)]">
-					{activeUploads.length + downloads.length} đang xử lý
-				</div>
+				<div className="font-bold">{t('transfers:widget.title')}</div>
+				<div className="ml-auto text-[12px] text-[var(--fb-muted)]">{headerSummary}</div>
 				<button
 					aria-expanded={isExpanded}
-					aria-label={isExpanded ? 'Thu gọn danh sách truyền tệp' : 'Mở rộng danh sách truyền tệp'}
+					aria-label={isExpanded ? t('transfers:widget.collapseAria') : t('transfers:widget.expandAria')}
 					className={widgetIconButton()}
 					onClick={() => setExpanded(!isExpanded)}
 					type="button"
@@ -182,10 +203,15 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 					)}
 				</button>
 				<button
-					aria-label="Đóng bảng truyền tệp"
-					title="Đóng bảng truyền tệp"
+					aria-label={t('transfers:widget.closeAria')}
+					title={t('transfers:widget.closeTitle')}
 					className={widgetIconButton()}
-					onClick={() => setDismissed(true)}
+					onClick={() => {
+						if (activeCount === 0) {
+							manager.clearUploadErrors()
+						}
+						setDismissed(true)
+					}}
 					type="button"
 				>
 					<X aria-hidden="true" className="size-4" />
@@ -193,6 +219,27 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 			</div>
 			{isExpanded ? (
 				<div className="mt-2.5 flex min-h-0 min-w-0 flex-col gap-3.5 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+					{uploadErrors.length > 0 ? (
+						<div className="flex flex-col gap-2">
+							{uploadErrors.length > 1 ? (
+								<div className="flex items-center justify-between gap-2 text-[12px]">
+									<span className="font-semibold text-[var(--fb-danger)]">
+										{t('transfers:widget.failedGroupTitle', { count: uploadErrors.length })}
+									</span>
+									<button
+										className="text-[12px] font-medium text-[var(--fb-muted)] underline-offset-2 hover:text-[var(--fb-text)] hover:underline"
+										onClick={() => manager.clearUploadErrors()}
+										type="button"
+									>
+										{t('transfers:widget.clearAllErrors')}
+									</button>
+								</div>
+							) : null}
+							{uploadErrors.map((errorNotice) => (
+								<UploadErrorRow key={errorNotice.id} manager={manager} notice={errorNotice} />
+							))}
+						</div>
+					) : null}
 					{uploadGroups.map((group) => (
 						<UploadGroupCard group={group} key={group.group.id} manager={manager} />
 					))}
@@ -204,17 +251,17 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 							{download.status === 'ready' && download.url ? (
 								<div className="flex items-center justify-between gap-2 rounded-[var(--fb-radius)] bg-[var(--fb-ok-soft)] py-1 pl-1 pr-1.5">
 									<a
-										aria-label="Mở tệp tải xuống đã chuẩn bị"
+										aria-label={t('transfers:widget.openDownloadAria')}
 										className={`inline-flex min-h-[calc(var(--fb-gap)*11)] min-w-0 items-center gap-1.5 rounded-[calc(var(--fb-radius)-2px)] px-2 py-1 font-semibold text-[color-mix(in_oklch,var(--fb-ok)_85%,var(--fb-text))] hover:bg-[color-mix(in_oklch,var(--fb-ok-soft)_60%,var(--fb-surface))] sm:min-h-8 [@media(pointer:coarse)]:min-h-[calc(var(--fb-gap)*11)] ${WIDGET_CONTROL_MOTION}`}
 										download={download.fileName || true}
 										href={download.url}
 										onClick={() => manager.dismissDownload(download.id)}
 									>
 										<Download aria-hidden="true" className="size-3.5 shrink-0" />
-										<span className="truncate">{formatDownloadReadyLabel(download)}</span>
+										<span className="truncate">{formatDownloadReadyLabel(download, t)}</span>
 									</a>
 									<button
-										aria-label="Bỏ qua tải xuống"
+										aria-label={t('transfers:widget.dismissDownloadAria')}
 										className={widgetIconButton()}
 										onClick={() => manager.dismissDownload(download.id)}
 										type="button"
@@ -225,7 +272,7 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 							) : null}
 							{download.status === 'warning' ? (
 								<div className="flex items-center justify-between gap-2">
-									<span>Tệp zip client lớn</span>
+									<span>{t('transfers:widget.largeZipWarning')}</span>
 									<button
 										className={widgetTextButton()}
 										onClick={() =>
@@ -241,20 +288,20 @@ function FloatingTransferWidget({ manager, snapshot }: { manager: TransferManage
 										}
 										type="button"
 									>
-										Tiếp tục
+										{t('common:actions.continue')}
 									</button>
 								</div>
 							) : null}
 							{download.status === 'preparing' ? (
 								<div className="flex flex-col gap-1.5">
-									<span className="font-semibold text-[var(--fb-text)]">Đang chuẩn bị tệp zip</span>
+									<span className="font-semibold text-[var(--fb-text)]">{t('transfers:widget.preparingZip')}</span>
 									<span className="relative h-1.5 overflow-hidden rounded-full bg-[var(--fb-surface-2)]">
 										<span className="absolute inset-y-0 left-[20%] w-[30%] animate-pulse rounded-full bg-[var(--fb-accent)] motion-reduce:animate-none" />
 									</span>
 								</div>
 							) : null}
 							{download.status === 'failed' ? (
-								<span className="text-[var(--fb-danger)]">{download.error ?? 'Tải xuống thất bại'}</span>
+								<span className="text-[var(--fb-danger)]">{download.error ?? t('transfers:widget.downloadFailed')}</span>
 							) : null}
 						</div>
 					))}
@@ -274,22 +321,23 @@ type ActiveUploadGroup = {
 }
 
 function UploadGroupCard({ group, manager }: { group: ActiveUploadGroup; manager: TransferManager }) {
+	const { t } = useTranslation(TRANSFERS_COMMON_NS, { i18n })
 	return (
 		<div className={WIDGET_SURFACE_MOTION}>
 			<div className="flex items-center justify-between gap-2">
 				<div className="min-w-0">
-					<div className="truncate font-semibold">Đang tải lên {group.group.name}</div>
-					<div className="text-[12px] text-[var(--fb-muted)]">{formatUploadGroupSummary(group)}</div>
+					<div className="truncate font-semibold">{t('transfers:widget.uploadingGroup', { name: group.group.name })}</div>
+					<div className="text-[12px] text-[var(--fb-muted)]">{formatUploadGroupSummary(group, t)}</div>
 				</div>
 				<button
-					aria-label={`Hủy nhóm tải lên ${group.group.name}`}
+					aria-label={t('transfers:widget.cancelGroupAria', { name: group.group.name })}
 					className={widgetIconButton()}
 					onClick={() => {
 						for (const upload of group.activeUploads) {
 							void manager.cancelUpload(upload.id)
 						}
 					}}
-					title="Hủy"
+					title={t('common:actions.cancel')}
 					type="button"
 				>
 					<X aria-hidden="true" className="size-3.5" />
@@ -306,6 +354,32 @@ function UploadGroupCard({ group, manager }: { group: ActiveUploadGroup; manager
 	)
 }
 
+function UploadErrorRow({ manager, notice }: { manager: TransferManager; notice: UploadErrorNotice }) {
+	const { t } = useTranslation('transfers', { i18n })
+	return (
+		<div
+			className={`flex items-start justify-between gap-2 rounded-[var(--fb-radius)] border border-[color-mix(in_oklch,var(--fb-danger)_28%,transparent)] bg-[color-mix(in_oklch,var(--fb-danger)_10%,var(--fb-surface))] px-2.5 py-2 ${WIDGET_SURFACE_MOTION}`}
+			role="alert"
+		>
+			<div className="min-w-0">
+				<div className="truncate font-semibold text-[var(--fb-text)]">{notice.name}</div>
+				<div className="text-[12px] text-[var(--fb-danger)]">
+					{t('widget.uploadFailedRemoved', { error: notice.error })}
+				</div>
+			</div>
+			<button
+				aria-label={t('widget.dismissErrorAria', { name: notice.name })}
+				className={widgetIconButton()}
+				onClick={() => manager.dismissUploadError(notice.id)}
+				title={t('widget.dismissErrorTitle')}
+				type="button"
+			>
+				<X aria-hidden="true" className="size-3.5" />
+			</button>
+		</div>
+	)
+}
+
 function UploadTransferRow({
 	compact = false,
 	manager,
@@ -315,6 +389,7 @@ function UploadTransferRow({
 	manager: TransferManager
 	upload: UploadTransfer
 }) {
+	const { t } = useTranslation(TRANSFERS_COMMON_NS, { i18n })
 	return (
 		<div className={WIDGET_SURFACE_MOTION}>
 			<div className="flex items-center justify-between gap-2">
@@ -325,16 +400,16 @@ function UploadTransferRow({
 							upload.status === 'failed' ? 'text-[var(--fb-danger)]' : 'text-[var(--fb-muted)]'
 						}`}
 					>
-						{formatUploadStatus(upload)}
+						{formatUploadStatus(upload, t)}
 					</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
 					{['queued', 'uploading'].includes(upload.status) ? (
 						<button
-							aria-label={`Tạm dừng tải lên ${upload.name}`}
+							aria-label={t('transfers:widget.pauseUploadAria', { name: upload.name })}
 							className={widgetIconButton()}
 							onClick={() => manager.pauseUpload(upload.id)}
-							title="Tạm dừng"
+							title={t('transfers:widget.pauseTitle')}
 							type="button"
 						>
 							<Pause aria-hidden="true" className="size-3.5" />
@@ -342,20 +417,20 @@ function UploadTransferRow({
 					) : null}
 					{['failed', 'paused'].includes(upload.status) ? (
 						<button
-							aria-label={`Tiếp tục tải lên ${upload.name}`}
+							aria-label={t('transfers:widget.resumeUploadAria', { name: upload.name })}
 							className={widgetIconButton()}
 							onClick={() => void manager.resumeUpload(upload.id)}
-							title="Tiếp tục"
+							title={t('transfers:widget.resumeTitle')}
 							type="button"
 						>
 							<Play aria-hidden="true" className="size-3.5" />
 						</button>
 					) : null}
 					<button
-						aria-label={`Hủy tải lên ${upload.name}`}
+						aria-label={t('transfers:widget.cancelUploadAria', { name: upload.name })}
 						className={widgetIconButton()}
 						onClick={() => void manager.cancelUpload(upload.id)}
-						title="Hủy"
+						title={t('common:actions.cancel')}
 						type="button"
 					>
 						<X aria-hidden="true" className="size-3.5" />
@@ -387,22 +462,23 @@ function ResumeUploadsPrompt({
 	onDismiss: () => void
 	onResume: () => void
 }) {
+	const { t } = useTranslation('transfers', { i18n })
 	const narrow = useNarrowViewport()
 	return createPortal(
-		<ResponsiveDialog label="Tiếp tục tải lên" narrow={narrow} onClose={onDismiss}>
+		<ResponsiveDialog label={t('resumePrompt.label')} narrow={narrow} onClose={onDismiss}>
 			<div
 				className={`w-[min(400px,100%)] rounded-[calc(var(--fb-radius)+6px)] bg-[var(--fb-surface)] p-6 shadow-[0_24px_60px_color-mix(in_oklch,var(--fb-text)_28%,transparent)] ${WIDGET_SURFACE_MOTION}`}
 			>
-				<h2 className="m-0 text-[17px] font-bold">Tiếp tục tải lên</h2>
+				<h2 className="m-0 text-[17px] font-bold">{t('resumePrompt.title')}</h2>
 				<p className="mt-2 text-[14px] leading-relaxed text-[var(--fb-muted)]">
-					Tiếp tục tải lên {count} tệp?
+					{t('resumePrompt.message', { count })}
 				</p>
 				<div className="mt-6 flex flex-wrap justify-end gap-2">
 					<button className={widgetTextButton()} onClick={onDismiss} type="button">
-						Bỏ qua
+						{t('resumePrompt.dismiss')}
 					</button>
 					<button className={widgetPrimaryButton()} onClick={onResume} type="button">
-						Tiếp tục tải lên
+						{t('resumePrompt.confirm')}
 					</button>
 				</div>
 			</div>
@@ -456,28 +532,28 @@ function getActiveUploadGroups(uploads: UploadTransfer[]): ActiveUploadGroup[] {
 	return Array.from(groups.values()).filter((group) => group.activeUploads.length > 0)
 }
 
-function formatUploadGroupSummary(group: ActiveUploadGroup): string {
+function formatUploadGroupSummary(group: ActiveUploadGroup, t: TFunction<['transfers', 'common']>): string {
 	const folders = group.group.createdFolders
-	const files = `${group.completedCount} / ${group.group.totalFiles} tệp`
+	const files = t('transfers:groupSummary.files', {
+		completed: group.completedCount,
+		total: group.group.totalFiles,
+		count: group.group.totalFiles
+	})
 	if (folders <= 0) {
 		return files
 	}
 
-	return `${files}, ${folders} thư mục đã tạo`
+	return t('transfers:groupSummary.withFolders', { files, folders, count: folders })
 }
 
-function formatUploadStatus(upload: UploadTransfer): string {
-	const statusMap: Record<string, string> = {
-		queued: 'Đang chờ',
-		uploading: 'Đang tải lên',
-		failed: 'Thất bại',
-		paused: 'Đã tạm dừng',
-		completed: 'Hoàn tất'
-	}
-	const statusLabel = statusMap[upload.status] ?? upload.status
+function formatUploadStatus(upload: UploadTransfer, t: TFunction<['transfers', 'common']>): string {
+	const knownStatuses = new Set(['queued', 'uploading', 'failed', 'paused', 'completed'])
+	const statusLabel = knownStatuses.has(upload.status)
+		? t(`transfers:status.${upload.status as 'queued' | 'uploading' | 'failed' | 'paused' | 'completed'}`)
+		: upload.status
 
 	if (upload.status === 'failed' && upload.error) {
-		return `${statusLabel}: ${upload.error}`
+		return t('transfers:status.failedWithError', { status: statusLabel, error: upload.error })
 	}
 
 	if (
@@ -489,7 +565,10 @@ function formatUploadStatus(upload: UploadTransfer): string {
 		return statusLabel
 	}
 
-	return `${statusLabel}, ${formatTransferBytes(upload.bytesPerSecond)}/s`
+	return t('transfers:status.uploadingWithSpeed', {
+		status: statusLabel,
+		speed: formatTransferBytes(upload.bytesPerSecond)
+	})
 }
 
 function formatTransferBytes(bytes: number): string {
@@ -506,30 +585,34 @@ function formatTransferBytes(bytes: number): string {
 	return `${formatted} ${units[unitIndex]}`
 }
 
-function formatDownloadReadyLabel(download: BulkDownloadJob): string {
-	const expiresIn = download.expiresAt ? formatExpiresIn(download.expiresAt) : undefined
+function formatDownloadReadyLabel(download: BulkDownloadJob, t: TFunction<['transfers', 'common']>): string {
+	const expiresIn = download.expiresAt ? formatExpiresIn(download.expiresAt, t) : undefined
 	if (download.fileName) {
-		return expiresIn ? `Tải xuống ${download.fileName}, hết hạn sau ${expiresIn}` : `Tải xuống ${download.fileName}`
+		return expiresIn
+			? t('transfers:download.readyNamedWithExpiry', { name: download.fileName, expiresIn })
+			: t('transfers:download.readyNamed', { name: download.fileName })
 	}
 
-	return expiresIn ? `Tải xuống sẵn sàng, hết hạn sau ${expiresIn}` : 'Tải xuống sẵn sàng'
+	return expiresIn
+		? t('transfers:download.readyWithExpiry', { expiresIn })
+		: t('transfers:download.ready')
 }
 
-function formatExpiresIn(expiresAt: string): string | undefined {
+function formatExpiresIn(expiresAt: string, t: TFunction<['transfers', 'common']>): string | undefined {
 	const remainingMs = Date.parse(expiresAt) - Date.now()
 	if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
 		return undefined
 	}
 
 	if (remainingMs < 60 * 60 * 1000) {
-		return `${Math.ceil(remainingMs / (60 * 1000))} phút`
+		return t('transfers:download.minutes', { count: Math.ceil(remainingMs / (60 * 1000)) })
 	}
 
 	if (remainingMs < 24 * 60 * 60 * 1000) {
-		return `${Math.ceil(remainingMs / (60 * 60 * 1000))} giờ`
+		return t('transfers:download.hours', { count: Math.ceil(remainingMs / (60 * 60 * 1000)) })
 	}
 
-	return `${Math.ceil(remainingMs / (24 * 60 * 60 * 1000))} ngày`
+	return t('transfers:download.days', { count: Math.ceil(remainingMs / (24 * 60 * 60 * 1000)) })
 }
 
 export function triggerBrowserDownload(url: string, filename?: string): void {

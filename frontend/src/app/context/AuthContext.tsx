@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { apiClient, ApiClient } from '../../adapters/agentic-cloud/api-client'
 import { AgenticCloudStorageAdapter } from '../../adapters/agentic-cloud/agentic-adapter'
 import type { UserQuotaResponse, UserResponse } from '../../adapters/agentic-cloud/types'
+import { i18n } from '../../i18n'
 
 interface AuthContextType {
 	client: ApiClient
@@ -13,7 +14,7 @@ interface AuthContextType {
 	error: string | null
 	login: (username: string, password: string) => Promise<void>
 	register: (username: string, email: string, password: string) => Promise<void>
-	logout: () => void
+	logout: () => Promise<void>
 	refreshQuota: () => Promise<void>
 	refreshUser: () => Promise<void>
 }
@@ -97,10 +98,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; gatewayUrl?: st
 			if (res.success) {
 				await refreshUser()
 			} else {
-				throw new Error(res.message || 'Đăng nhập không thành công')
+				throw new Error(res.message || i18n.t('app:auth.loginUnsuccessful'))
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Đăng nhập thất bại'
+			const msg = err instanceof Error ? err.message : i18n.t('app:auth.loginFailed')
 			setError(msg)
 			throw err
 		} finally {
@@ -116,10 +117,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; gatewayUrl?: st
 			if (res.success) {
 				await refreshUser()
 			} else {
-				throw new Error(res.message || 'Đăng ký không thành công')
+				throw new Error(res.message || i18n.t('app:auth.registerUnsuccessful'))
 			}
 		} catch (err: unknown) {
-			const msg = err instanceof Error ? err.message : 'Đăng ký thất bại'
+			const msg = err instanceof Error ? err.message : i18n.t('app:auth.registerFailed')
 			setError(msg)
 			throw err
 		} finally {
@@ -127,12 +128,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; gatewayUrl?: st
 		}
 	}
 
-	const logout = () => {
-		client.clearSession()
-		setUser(null)
-		setQuota(null)
-		setError(null)
-	}
+	const logout = useCallback(async () => {
+		try {
+			client.clearSession()
+			setUser(null)
+			setQuota(null)
+			setError(null)
+		} catch (err: unknown) {
+			const msg = err instanceof Error ? err.message : i18n.t('app:auth.logoutFailed')
+			setError(msg)
+			throw err
+		}
+	}, [client])
 
 	return (
 		<AuthContext.Provider

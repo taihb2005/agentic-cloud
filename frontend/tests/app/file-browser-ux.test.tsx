@@ -1,8 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { InMemoryFileBrowserAdapter } from '@/adapters/in-memory'
 import { FileBrowser } from '@/components/file-browser'
+import { i18n } from '@/i18n'
 import { FileBrowserProvider } from '@/transfers/file-browser-provider'
 
 async function createSeededAdapter() {
@@ -15,6 +16,10 @@ async function createSeededAdapter() {
 }
 
 describe('FileBrowser menu and immediate download UX', () => {
+	beforeEach(async () => {
+		await i18n.changeLanguage('vi')
+	})
+
 	afterEach(() => {
 		vi.restoreAllMocks()
 	})
@@ -31,7 +36,7 @@ describe('FileBrowser menu and immediate download UX', () => {
 
 		await screen.findByText('notes.txt')
 
-		const checkbox = screen.getByRole('checkbox', { name: 'Select notes.txt' })
+		const checkbox = screen.getByRole('checkbox', { name: 'Chọn notes.txt' })
 		expect(checkbox).toHaveAttribute('aria-checked', 'false')
 
 		await user.click(screen.getByRole('button', { name: 'Thêm thao tác cho notes.txt' }))
@@ -73,7 +78,7 @@ describe('FileBrowser menu and immediate download UX', () => {
 		await screen.findByText('notes.txt')
 
 		await user.click(screen.getByRole('button', { name: 'Thêm thao tác cho notes.txt' }))
-		expect(screen.getByRole('checkbox', { name: 'Select notes.txt' })).toHaveAttribute('aria-checked', 'false')
+		expect(screen.getByRole('checkbox', { name: 'Chọn notes.txt' })).toHaveAttribute('aria-checked', 'false')
 
 		await user.click(screen.getByRole('menuitem', { name: 'Tải xuống' }))
 
@@ -109,7 +114,7 @@ describe('FileBrowser menu and immediate download UX', () => {
 		await screen.findByText('docs')
 
 		await user.click(screen.getByRole('button', { name: 'Thêm thao tác cho docs' }))
-		expect(screen.getByRole('checkbox', { name: 'Select docs' })).toHaveAttribute('aria-checked', 'false')
+		expect(screen.getByRole('checkbox', { name: 'Chọn docs' })).toHaveAttribute('aria-checked', 'false')
 
 		await user.click(screen.getByRole('menuitem', { name: 'Tải xuống' }))
 
@@ -132,8 +137,8 @@ describe('FileBrowser menu and immediate download UX', () => {
 
 		await screen.findByText('notes.txt')
 
-		const notesCheckbox = screen.getByRole('checkbox', { name: 'Select notes.txt' })
-		const readmeCheckbox = screen.getByRole('checkbox', { name: 'Select readme.md' })
+		const notesCheckbox = screen.getByRole('checkbox', { name: 'Chọn notes.txt' })
+		const readmeCheckbox = screen.getByRole('checkbox', { name: 'Chọn readme.md' })
 
 		// Tick readme.md explicitly via its checkbox
 		await user.click(readmeCheckbox)
@@ -159,7 +164,7 @@ describe('FileBrowser menu and immediate download UX', () => {
 
 		// Return from preview and verify notes.txt remained unticked, then toggle via checkbox
 		await user.click(backBtn)
-		const refreshedNotesCheckbox = await screen.findByRole('checkbox', { name: 'Select notes.txt' })
+		const refreshedNotesCheckbox = await screen.findByRole('checkbox', { name: 'Chọn notes.txt' })
 		expect(refreshedNotesCheckbox).toHaveAttribute('aria-checked', 'false')
 		await user.click(refreshedNotesCheckbox)
 		expect(refreshedNotesCheckbox).toHaveAttribute('aria-checked', 'true')

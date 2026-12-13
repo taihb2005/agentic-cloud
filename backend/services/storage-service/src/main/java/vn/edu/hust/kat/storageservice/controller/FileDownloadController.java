@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.dto.request.DownloadUrlRequest;
 import vn.edu.hust.kat.storageservice.dto.response.DownloadUrlsResponse;
 import vn.edu.hust.kat.storageservice.entity.FsUser;
@@ -40,7 +41,7 @@ public class FileDownloadController {
     ) {
         UUID userId = (user != null) ? user.getId() : null;
         if (userId == null) {
-            throw new BadRequestException("User ID không hợp lệ");
+            throw new BadRequestException("storage.error.invalid_user_id");
         }
 
         // Mặc định là attachment (tải về máy), trừ khi được yêu cầu rõ là inline preview
@@ -56,6 +57,6 @@ public class FileDownloadController {
         DownloadUrlsResponse response = fileDownloadService.getDownloadUrls(userId, request, isAttachment);
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Thành công", response));
+                .body(ApiResponse.success(I18nMessages.msg("storage.common.success"), response));
     }
 }

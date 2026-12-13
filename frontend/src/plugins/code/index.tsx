@@ -14,9 +14,11 @@ import 'prismjs/components/prism-go'
 import 'prismjs/components/prism-rust'
 import 'prismjs/components/prism-java'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { FileBrowserEditor, FileBrowserPreviewer } from '../../components/file-plugins'
 import { getFileCategory, getFileExtension, isTextFile } from '../../components/file-types'
 import type { FileNode } from '../../core/types'
+import { i18n } from '../../i18n'
 
 const LANGUAGE_BY_EXTENSION: Record<string, string> = {
 	md: 'markdown',
@@ -84,6 +86,7 @@ function CodeSurface({
 	onChange: (next: string) => void
 	onSave: () => void
 }) {
+	const { t } = useTranslation('plugins', { i18n })
 	const ref = useRef<HTMLDivElement>(null)
 	const handlers = useRef({ onChange, onSave })
 	handlers.current = { onChange, onSave }
@@ -111,7 +114,7 @@ function CodeSurface({
 
 	return (
 		<div
-			aria-label={`${item.name} contents`}
+			aria-label={t('code.contentsAria', { name: item.name })}
 			aria-multiline="true"
 			className={SURFACE}
 			ref={ref}
@@ -165,6 +168,7 @@ function MarkupSurface({
 	onChange: (next: string) => void
 	onSave: () => void
 }) {
+	const { t } = useTranslation('plugins', { i18n })
 	const [source, setSource] = useState(content)
 	return (
 		<div className="grid w-full min-w-0 grid-cols-1 gap-3 @min-[48rem]/fb:grid-cols-2">
@@ -178,14 +182,14 @@ function MarkupSurface({
 				onSave={onSave}
 			/>
 			<div
-				aria-label={`Xem trước trực tiếp ${item.name}`}
+				aria-label={t('code.livePreviewAria', { name: item.name })}
 				className="min-h-[min(520px,60dvh)] min-w-0 overflow-auto rounded-[var(--fb-radius)] border border-[var(--fb-border)] bg-[var(--fb-surface-2)]"
 				role="group"
 			>
 				{isSvg(item) ? (
 					// An <img> renders SVG without running its scripts or loading external resources.
 					<img
-						alt={`Xem trước ${item.name}`}
+						alt={t('code.previewAlt', { name: item.name })}
 						className="m-auto block max-h-full max-w-full p-4"
 						src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`}
 					/>
@@ -195,7 +199,7 @@ function MarkupSurface({
 						className="size-full min-h-[min(520px,60dvh)] border-0 bg-white"
 						sandbox=""
 						srcDoc={source}
-						title={`Xem trước ${item.name}`}
+						title={t('code.previewTitle', { name: item.name })}
 					/>
 				)}
 			</div>
@@ -227,7 +231,9 @@ function jsonError(text: string): string | null {
 		JSON.parse(text)
 		return null
 	} catch (error) {
-		return `Invalid JSON: ${error instanceof Error ? error.message : String(error)}. Fix it to save.`
+		return i18n.t('plugins:code.invalidJson', {
+			message: error instanceof Error ? error.message : String(error)
+		})
 	}
 }
 
@@ -242,6 +248,7 @@ function JsonSurface({
 	onChange: (next: string) => void
 	onSave: () => void
 }) {
+	const { t } = useTranslation('plugins', { i18n })
 	const [source, setSource] = useState({ text: content, version: 0 })
 	const canFormat = source.text.trim() !== '' && jsonError(source.text) === null
 	return (
@@ -258,7 +265,7 @@ function JsonSurface({
 					}}
 					type="button"
 				>
-					Định dạng
+					{t('code.format')}
 				</button>
 			</div>
 			<CodeSurface

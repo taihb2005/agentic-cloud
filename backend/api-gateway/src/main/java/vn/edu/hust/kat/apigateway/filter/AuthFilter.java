@@ -15,6 +15,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import vn.edu.hust.kat.apigateway.grpc.ApiGatewayClient;
 import vn.edu.hust.kat.apigateway.util.JwtUtil;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.proto.gateway.v1.FindUserResponse;
 
 import java.util.List;
@@ -38,7 +39,7 @@ public class AuthFilter implements GatewayFilter {
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
 
-        log.info("Request: {} {}", request.getMethod(), path);
+        log.debug("Gateway AuthFilter processing {} {}", request.getMethod(), path);
 
         // Preflight OPTIONS requests should pass through without checking authorization
         if (HttpMethod.OPTIONS.equals(request.getMethod())) {
@@ -48,14 +49,14 @@ public class AuthFilter implements GatewayFilter {
         // Check authorization header
         if (!request.getHeaders().containsHeader(HttpHeaders.AUTHORIZATION)) {
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
             );
         }
 
         String authHeader = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
             );
         }
 
@@ -64,7 +65,7 @@ public class AuthFilter implements GatewayFilter {
         try {
             if (!jwtUtil.isTokenValid(token)) {
                 return Mono.error(
-                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
                 );
             }
 
@@ -75,7 +76,7 @@ public class AuthFilter implements GatewayFilter {
             FindUserResponse fResponse = apiGatewayClient.checkIfUserExists(userId);
             if (fResponse == null || !fResponse.getExists()) {
                 return Mono.error(
-                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase())
+                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized")
                 );
             }
 
@@ -83,6 +84,8 @@ public class AuthFilter implements GatewayFilter {
             @SuppressWarnings("unchecked")
             List<String> roles = claims.get("roles", List.class);
             String rolesHeader = (roles != null) ? String.join(",", roles) : "";
+
+            exchange.getAttributes().put(EcsLogFields.USER_ID, fResponse.getUserId());
 
             ServerHttpRequest modifiedRequest = exchange.getRequest().mutate()
                     .header("X-User-Id", fResponse.getUserId())
@@ -95,7 +98,7 @@ public class AuthFilter implements GatewayFilter {
         } catch (Exception e) {
             // Invalid token, throw error
             return Mono.error(
-                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED.getReasonPhrase(), e)
+                    new ResponseStatusException(HttpStatus.UNAUTHORIZED, "gateway.error.unauthorized", e)
             );
         }
     }

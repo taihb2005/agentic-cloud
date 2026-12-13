@@ -16,6 +16,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.storageservice.controller.FolderDownloadController;
 
 import java.util.HashMap;
@@ -33,7 +34,7 @@ public class DownloadExceptionHandler {
 
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(BadRequestException ex, HttpServletResponse response) {
-        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), response);
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.resolveLocalizedMessage(), response);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -43,7 +44,9 @@ public class DownloadExceptionHandler {
     ) {
         Map<String, String> errors = new HashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(err -> errors.put(err.getField(), err.getDefaultMessage()));
-        String msg = errors.isEmpty() ? "Dữ liệu yêu cầu không hợp lệ" : "Sai định dạng: " + errors;
+        String msg = errors.isEmpty()
+                ? I18nMessages.msg("storage.error.invalid_request_body")
+                : I18nMessages.msg("error.validation_prefix", errors);
         return buildErrorResponse(HttpStatus.BAD_REQUEST, msg, response);
     }
 
@@ -52,7 +55,7 @@ public class DownloadExceptionHandler {
             MethodArgumentTypeMismatchException ex,
             HttpServletResponse response
     ) {
-        return buildErrorResponse(HttpStatus.BAD_REQUEST, "Sai định dạng tham số: " + ex.getName(), response);
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, I18nMessages.msg("error.type_mismatch", ex.getName()), response);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -60,7 +63,7 @@ public class DownloadExceptionHandler {
             AccessDeniedException ex,
             HttpServletResponse response
     ) {
-        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage(), response);
+        return buildErrorResponse(HttpStatus.FORBIDDEN, I18nMessages.msg(ex.getMessage()), response);
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -68,7 +71,7 @@ public class DownloadExceptionHandler {
             ResourceNotFoundException ex,
             HttpServletResponse response
     ) {
-        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), response);
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.resolveLocalizedMessage(), response);
     }
 
     @ExceptionHandler(ZipDownloadLimitExceededException.class)
@@ -76,7 +79,7 @@ public class DownloadExceptionHandler {
             ZipDownloadLimitExceededException ex,
             HttpServletResponse response
     ) {
-        return buildErrorResponse(HttpStatus.valueOf(413), ex.getMessage(), response);
+        return buildErrorResponse(HttpStatus.valueOf(413), I18nMessages.msg(ex.getMessage()), response);
     }
 
     @ExceptionHandler(TooManyConcurrentDownloadsException.class)
@@ -84,7 +87,7 @@ public class DownloadExceptionHandler {
             TooManyConcurrentDownloadsException ex,
             HttpServletResponse response
     ) {
-        return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), response);
+        return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, I18nMessages.msg(ex.getMessage()), response);
     }
 
     @ExceptionHandler(AsyncRequestNotUsableException.class)
@@ -96,7 +99,7 @@ public class DownloadExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneral(Exception ex, HttpServletResponse response) {
         log.error("Lỗi khi xử lý tải xuống ZIP: {}", ex.getMessage(), ex);
-        return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo tệp nén tải xuống. Vui lòng thử lại sau.", response);
+        return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, I18nMessages.msg("storage.error.zip_generation_failed"), response);
     }
 
     private ResponseEntity<ApiResponse<Void>> buildErrorResponse(

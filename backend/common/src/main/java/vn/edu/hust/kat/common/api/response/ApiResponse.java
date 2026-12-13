@@ -1,6 +1,8 @@
 package vn.edu.hust.kat.common.api.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
 import lombok.Builder;
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,7 @@ public class ApiResponse<T> {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     private T data;
     private String error;
+    private String traceId;
 
     @Builder.Default
     private Instant timestamp = Instant.now();
@@ -53,6 +56,7 @@ public class ApiResponse<T> {
                 .success(false)
                 .error(error)
                 .code(code.value())
+                .traceId(errorWithTraceId())
                 .build();
     }
 
@@ -61,5 +65,13 @@ public class ApiResponse<T> {
             .success(true)
             .message(message)
             .build();
+    }
+
+    private static String errorWithTraceId() {
+        SpanContext spanContext = Span.current().getSpanContext();
+        if (spanContext != null && spanContext.isValid()) {
+            return spanContext.getTraceId();
+        }
+        return null;
     }
 }

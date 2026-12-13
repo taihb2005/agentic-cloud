@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
 import vn.edu.hust.kat.common.api.response.BatchOperationResponse;
 import vn.edu.hust.kat.common.api.response.OperationResponse;
 import vn.edu.hust.kat.storageservice.config.NodeDeleteProperties;
@@ -69,7 +70,7 @@ public class FsNodeTrashController {
                 userId, parentId, nodeType, name, mimeType, page, size, sorts
         );
 
-        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.get_list_success"), response));
     }
 
     @PostMapping("/restore")
@@ -91,7 +92,7 @@ public class FsNodeTrashController {
 
         BatchOperationResponse<RestoreResult, NodeFailureResult> response = fsNodeTrashService.restoreNodes(userId, nodeIds);
 
-        return ResponseEntity.ok(ApiResponse.success("Thao tác thành công", response));
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("storage.common.operation_success"), response));
     }
 
     @DeleteMapping("/permanent")
@@ -114,6 +115,6 @@ public class FsNodeTrashController {
         BatchOperationResponse<Void, NodeFailureResult> batchResponse = fsNodeTrashService.permanentDeleteTrashAsync(userId, nodeIds);
 
         return ResponseEntity.ok()
-                .body(ApiResponse.success("Thao tác thành công", batchResponse));
+                .body(ApiResponse.success(I18nMessages.msg("storage.common.operation_success"), batchResponse));
     }
 }

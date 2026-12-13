@@ -31,6 +31,7 @@ public class FsNodeFolderService {
     private final FsNodeRepository fsNodeRepository;
     private final FsNodeService fsNodeService;
     private final MinioStorageService minioStorageService;
+    private final NodeNameResolver nodeNameResolver;
 
     @Transactional
     public NodeResponse createFolder(UUID userId, String parentId, String name) {
@@ -60,15 +61,19 @@ public class FsNodeFolderService {
             throw new BadRequestException("Thư mục phải được tạo trong thư mục khác");
         }
 
-        // Kiểm tra trùng tên trong thư mục cha (chỉ kiểm tra node đang active)
-        if (fsNodeRepository.findActiveNodeByParentIdAndName(userId, parent.getId(), trimmedName).isPresent()
-                || fsNodeRepository.existsByParentAndName(parent, trimmedName)) {
-            throw new BadRequestException("Thư mục có tên '" + trimmedName + "' đã tồn tại.");
-        }
+        // Tự động đổi tên nếu trùng trong thư mục cha (chỉ xét node đang hoạt động)
+        fsNodeRepository.lockNodeById(parent.getId());
+        String resolvedName = nodeNameResolver.resolveUniqueName(
+                userId,
+                parent.getId(),
+                trimmedName,
+                true,
+                null
+        );
 
         List<String> createdObjectKeys = new ArrayList<>();
         try {
-            FsNode newFolder = createSingleFolderInternal(user, parent, trimmedName, bucketName, storagePrefix, createdObjectKeys);
+            FsNode newFolder = createSingleFolderInternal(user, parent, resolvedName, bucketName, storagePrefix, createdObjectKeys);
             return NodeResponse.from(newFolder);
         } catch (BadRequestException | ResourceNotFoundException e) {
             cleanupMinioObjects(bucketName, createdObjectKeys);
@@ -123,15 +128,22 @@ public class FsNodeFolderService {
 
                 if (existingOpt.isPresent()) {
                     FsNode existing = existingOpt.get();
-                    if (isLeaf) {
-                        throw new BadRequestException("Thư mục có tên '" + segmentName + "' đã tồn tại.");
+                    if (!isLeaf) {
+                        if (!Boolean.TRUE.equals(existing.getIsFolder())) {
+                            throw new BadRequestException("Không thể tạo thư mục con bên trong '" + segmentName + "' vì đây là một tệp tin.");
+                        }
+                        currentParent = existing;
+                        reusedCount++;
+                        continue;
                     }
-                    if (!Boolean.TRUE.equals(existing.getIsFolder())) {
-                        throw new BadRequestException("Không thể tạo thư mục con bên trong '" + segmentName + "' vì đây là một tệp tin.");
-                    }
-                    currentParent = existing;
-                    reusedCount++;
-                    continue;
+                    fsNodeRepository.lockNodeById(currentParent.getId());
+                    segmentName = nodeNameResolver.resolveUniqueName(
+                            userId,
+                            currentParent.getId(),
+                            segmentName,
+                            true,
+                            null
+                    );
                 }
 
                 FsNode createdFolder = createSingleFolderInternal(

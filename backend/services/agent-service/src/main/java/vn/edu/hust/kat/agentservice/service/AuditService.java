@@ -9,6 +9,7 @@ import vn.edu.hust.kat.agentservice.entity.AgentAuditLog;
 import vn.edu.hust.kat.agentservice.entity.ChatConversation;
 import vn.edu.hust.kat.agentservice.repository.AgentAuditLogRepository;
 import vn.edu.hust.kat.agentservice.repository.ChatConversationRepository;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.util.UUID;
 
@@ -107,16 +108,23 @@ public class AuditService {
             executionOrder = turnContext.nextExecutionOrder();
         }
 
-        log.info("Auditing action: user={}, conv={}, turn={}, order={}, type={}, tool={}, status={}, hitlStatus={}, undoStatus={}",
-                userId,
-                turnContext != null ? turnContext.getConversationId() : null,
-                turnId,
-                executionOrder,
-                actionType,
-                toolName,
-                status,
-                effectiveHitlStatus,
-                undoStatus);
+        var auditEvent = log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.tool.execute")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, status == AgentAuditLog.Status.SUCCESS ? "success" : "failure")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, actionType)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_NAME, toolName)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_EXECUTION_ORDER, executionOrder)
+                .addKeyValue(EcsLogFields.AGENT_HITL_STATUS, effectiveHitlStatus.name())
+                .addKeyValue(EcsLogFields.AGENT_UNDO_STATUS, undoStatus.name());
+        if (toolCallId != null) {
+            auditEvent.addKeyValue(EcsLogFields.AGENT_TOOL_CALL_ID, toolCallId);
+        }
+        if (targetNodeId != null) {
+            auditEvent.addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, targetNodeId);
+        }
+        auditEvent.log("Recorded agent audit action {} via tool={} status={}", actionType, toolName, status);
 
         AgentAuditLog logEntity = AgentAuditLog.builder()
                 .userId(userId)

@@ -17,6 +17,8 @@ import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
+import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
@@ -52,11 +54,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
         } else {
-            log.warn("Rate limit exceeded for IP: {}", clientIp);
+            log.atWarn()
+                    .addMarker(EcsLogFields.MARKER_SECURITY)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.rate_limit_exceeded")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.RATE_LIMIT_CAPACITY, capacity)
+                    .addKeyValue(EcsLogFields.RATE_LIMIT_WINDOW_SEC, refillSeconds)
+                    .log("Rate limit exceeded for IP {}", clientIp);
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding("UTF-8");
             response.getWriter().write(objectMapper.writeValueAsString(
-                ApiResponse.error("Too many requests. Please slow down and try again later.", HttpStatus.TOO_MANY_REQUESTS)
+                ApiResponse.error(I18nMessages.msg("error.too_many_requests"), HttpStatus.TOO_MANY_REQUESTS)
             ));
         }
     }

@@ -1,6 +1,7 @@
 import jspreadsheet from 'jspreadsheet-ce'
 import type { CellValue, WorksheetInstance } from 'jspreadsheet-ce'
 import { useEffect, useRef } from 'react'
+import { i18n } from '../i18n'
 
 export type SpreadsheetSheet = { name: string; rows: CellValue[][] }
 
@@ -210,14 +211,14 @@ export function Spreadsheet({
 
 function buildMenu(worksheet: WorksheetInstance, column: number, row: number, role: string): MenuItem[] {
 	const rowItems: MenuItem[] = [
-		{ title: 'Chèn hàng phía trên', onclick: () => void worksheet.insertRow(1, row, 1) },
-		{ title: 'Chèn hàng phía dưới', onclick: () => void worksheet.insertRow(1, row) },
-		{ title: 'Xóa hàng', onclick: () => void worksheet.deleteRow(row, 1) }
+		{ title: i18n.t('plugins:spreadsheet.insertRowAbove'), onclick: () => void worksheet.insertRow(1, row, 1) },
+		{ title: i18n.t('plugins:spreadsheet.insertRowBelow'), onclick: () => void worksheet.insertRow(1, row) },
+		{ title: i18n.t('plugins:spreadsheet.deleteRow'), onclick: () => void worksheet.deleteRow(row, 1) }
 	]
 	const columnItems: MenuItem[] = [
-		{ title: 'Chèn cột bên trái', onclick: () => void worksheet.insertColumn(1, column, true) },
-		{ title: 'Chèn cột bên phải', onclick: () => void worksheet.insertColumn(1, column, false) },
-		{ title: 'Xóa cột', onclick: () => void worksheet.deleteColumn(column, 1) }
+		{ title: i18n.t('plugins:spreadsheet.insertColumnLeft'), onclick: () => void worksheet.insertColumn(1, column, true) },
+		{ title: i18n.t('plugins:spreadsheet.insertColumnRight'), onclick: () => void worksheet.insertColumn(1, column, false) },
+		{ title: i18n.t('plugins:spreadsheet.deleteColumn'), onclick: () => void worksheet.deleteColumn(column, 1) }
 	]
 	const hasRow = Number.isInteger(row) && row >= 0
 	const hasColumn = Number.isInteger(column) && column >= 0

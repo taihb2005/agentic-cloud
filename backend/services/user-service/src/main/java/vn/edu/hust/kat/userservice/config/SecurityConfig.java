@@ -3,7 +3,6 @@ package vn.edu.hust.kat.userservice.config;
 import org.springframework.security.config.Customizer;
 import vn.edu.hust.kat.userservice.filter.GatewayAuthFilter;
 import vn.edu.hust.kat.userservice.filter.RateLimitFilter;
-import vn.edu.hust.kat.userservice.filter.RequestIdFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -42,23 +41,7 @@ public class SecurityConfig {
 
     private final GatewayAuthFilter gatewayAuthFilter;
     private final RateLimitFilter rateLimitFilter;
-    private final RequestIdFilter requestIdFilter;
     private final UserDetailsService userDetailsService; // still needed for DaoAuthenticationProvider
-
-    @Value("${app.cors.allowed-origins}")
-    private String allowedOrigins;
-
-    @Value("${app.cors.allowed-headers}")
-    private String allowedHeaders;
-
-    @Value("${app.cors.allowed-methods}")
-    private String allowedMethods;
-
-    @Value("${app.cors.allow-credentials}")
-    private boolean allowCredentials;
-
-    @Value("${app.cors.max-age}")
-    private long maxAge;
 
     private static final String[] PUBLIC_ENDPOINTS = {
             String.format(ENDPOINT_PATTERN + "/**", appName, "auth"),
@@ -84,7 +67,6 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(requestIdFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(gatewayAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .headers(headers -> headers
@@ -92,20 +74,6 @@ public class SecurityConfig {
                 );
 
         return http.build();
-    }
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("*"));
-        config.setAllowedMethods(List.of("*"));
-        config.setAllowedHeaders(List.of("*"));
-//        config.setAllowCredentials(allowCredentials);
-//        config.setMaxAge(maxAge);
-
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", config);
-        return source;
     }
 
     @Bean
