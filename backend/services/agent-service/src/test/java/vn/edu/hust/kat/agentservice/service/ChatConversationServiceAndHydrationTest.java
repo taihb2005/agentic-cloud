@@ -64,9 +64,10 @@ class ChatConversationServiceAndHydrationTest {
         userId = UUID.randomUUID();
         AgentMemoryProperties memoryProperties = new AgentMemoryProperties();
         memoryProperties.setMaxMessages(20);
+        memoryProperties.setSessionTtlMinutes(45L);
 
         hydrationLoader = new ChatBranchHydrationLoader(conversationRepository, messageRepository, memoryProperties);
-        redisChatMemoryStore = new RedisChatMemoryStore(redisTemplate, hydrationLoader);
+        redisChatMemoryStore = new RedisChatMemoryStore(redisTemplate, hydrationLoader, memoryProperties);
         conversationService = new ChatConversationService(
                 conversationRepository,
                 messageRepository,

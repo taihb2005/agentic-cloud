@@ -42,6 +42,12 @@ gradlePlugin {
             implementationClass =
                 "vn.edu.hust.kat.buildlogic.ProtobufConventionsPlugin"
         }
+
+        create("visualizationConventions") {
+            id = "vn.edu.hust.kat.visualization-conventions"
+            implementationClass =
+                "vn.edu.hust.kat.buildlogic.VisualizationConventionsPlugin"
+        }
     }
 }
 

@@ -32,21 +32,6 @@ app:
     access-token-expiry: ${USER_JWT_ACCESS_EXPIRY:${JWT_ACCESS_EXPIRY:900000}}       # 15 min
     refresh-token-expiry: ${USER_JWT_REFRESH_EXPIRY:${JWT_REFRESH_EXPIRY:604800000}}  # 7 days
 
-  # Rate Limiting
-  rate-limit:
-    enabled: true
-    capacity: 20          # max requests in window
-    refill-tokens: 20     # tokens refilled per window
-    refill-seconds: 60    # window duration (seconds)
-
-  # CORS
-  cors:
-    allowed-origins: ${USER_CORS_ALLOWED_ORIGINS:${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}}
-    allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
-    allowed-headers: "*"
-    allow-credentials: true
-    max-age: 3600
-
   kafka:
     topics:
       user-service:
@@ -75,6 +60,4 @@ springdoc:
 logging:
   level:
     root: INFO
-    vn.edu.hust.kat.authservice: DEBUG
-  pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level [%X{requestId}] %logger{36} - %msg%n"
+    vn.edu.hust.kat.userservice: DEBUG

@@ -15,6 +15,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import vn.edu.hust.kat.apigateway.grpc.ApiGatewayClient;
 import vn.edu.hust.kat.apigateway.util.JwtUtil;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.proto.gateway.v1.FindUserResponse;
 
 import java.util.List;
@@ -38,7 +39,7 @@ public class AuthFilter implements GatewayFilter {
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
 
-        log.info("Request: {} {}", request.getMethod(), path);
+        log.debug("Gateway AuthFilter processing {} {}", request.getMethod(), path);
 
         // Preflight OPTIONS requests should pass through without checking authorization
         if (HttpMethod.OPTIONS.equals(request.getMethod())) {
@@ -83,6 +84,8 @@ public class AuthFilter implements GatewayFilter {
             @SuppressWarnings("unchecked")
             List<String> roles = claims.get("roles", List.class);
             String rolesHeader = (roles != null) ? String.join(",", roles) : "";
+
+            exchange.getAttributes().put(EcsLogFields.USER_ID, fResponse.getUserId());
 
             ServerHttpRequest modifiedRequest = exchange.getRequest().mutate()
                     .header("X-User-Id", fResponse.getUserId())

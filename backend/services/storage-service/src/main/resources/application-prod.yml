@@ -60,11 +60,7 @@ spring:
     password: ${STORAGE_DB_PASSWORD}
 
 app:
-  frontend_host: ${FRONTEND_HOST:localhost}
-  frontend_port: ${FRONTEND_PORT:5000}
-
   minio:
-    enabled: ${STORAGE_MINIO_ENABLED}
     endpoint: ${STORAGE_MINIO_ENDPOINT}
     access-key: ${STORAGE_MINIO_ROOT_USER}
     secret-key: ${STORAGE_MINIO_ROOT_PASSWORD}
@@ -93,22 +89,18 @@ app:
   kafka:
     topics:
       user-service:
-        user-created: "user.events.user-created"
-        user-deleted: "user.events.user-deleted"
+        user-created: "${USER_CREATED_TOPIC:user.events.user-created}"
+        user-deleted: "${USER_DELETED_TOPIC:user.events.user-deleted}"
       storage-service:
-        node-permanent-delete: "storage.node.node-permanent-delete"
-        minio-events: ${STORAGE_NOTIFY_KAFKA_TOPIC}
+        node-permanent-delete: "${NODE_PERMANENT_DELETE_TOPIC:storage.node.node-permanent-delete}"
+        minio-events: "${STORAGE_MINIO_EVENTS_TOPIC:minio.events}"
 
-  jwt:
-    share-secret: ${STORAGE_SHARE_SECRET}
 
 
 logging:
   level:
     root: WARN
     vn.edu.hust.kat.storageservice: INFO
-  file:
-    name: /var/log/storage-service/app.log
 
 springdoc:
   swagger-ui:

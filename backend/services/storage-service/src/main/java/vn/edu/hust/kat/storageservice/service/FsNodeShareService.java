@@ -10,6 +10,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.dto.request.ConfigureShareRequest;
 import vn.edu.hust.kat.storageservice.dto.request.UpdateUserGroupShareRequest;
 import vn.edu.hust.kat.storageservice.dto.response.NodeShareDetailResponse;
@@ -58,8 +59,14 @@ public class FsNodeShareService {
      */
     @Transactional
     public NodeShareDetailResponse configureShare(UUID callerUserId, Long nodeId, ConfigureShareRequest request) {
-        log.info("Cấu hình chia sẻ cho nodeId={}, callerUserId={}, mode={}, permission={}",
-                nodeId, callerUserId, request.getShareMode(), request.getPermission());
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.share.configure")
+                .addKeyValue(EcsLogFields.STORAGE_NODE_ID, nodeId)
+                .addKeyValue(EcsLogFields.STORAGE_SHARE_SCOPE, request.getShareMode())
+                .addKeyValue(EcsLogFields.STORAGE_SHARE_PERMISSION, request.getPermission())
+                .log("Configuring node share for nodeId={}", nodeId);
 
         FsNode node = getNodeAndValidateOwner(callerUserId, nodeId);
         FsShare.ShareMode targetMode = parseShareMode(request.getShareMode());

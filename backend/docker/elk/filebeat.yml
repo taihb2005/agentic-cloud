@@ -1,0 +1,23 @@
+filebeat.inputs:
+  - type: filestream
+    id: agentic-cloud-ecs-logs
+    paths:
+      - /var/log/api-gateway/app.json*
+      - /var/log/user-service/app.json*
+      - /var/log/storage-service/app.json*
+      - /var/log/agent-service/app.json*
+    exclude_files: ['\.gz$']
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          expand_keys: true
+          add_error_key: true
+
+setup.ilm.enabled: false
+setup.template.enabled: false
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  action: "create"
+  index: "logs-agentic.%{[service][name]:unknown}-%{[service][environment]:prod}"

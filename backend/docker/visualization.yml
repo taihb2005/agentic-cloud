@@ -1,0 +1,102 @@
+services:
+  elasticsearch:
+    image: elasticsearch:9.5.7
+    container_name: es-trace
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    networks:
+      - microservice-net
+
+  apm-server:
+    image: docker.elastic.co/apm/apm-server:9.5.7
+    container_name: apm-trace
+    restart: unless-stopped
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    command: >
+      -e
+      -E apm-server.host=0.0.0.0:8200
+      -E output.elasticsearch.hosts=["http://elasticsearch:9200"]
+    ports:
+      - "8200:8200"
+    networks:
+      - microservice-net
+
+  kibana:
+    image: kibana:9.5.7
+    container_name: kibana-trace
+    restart: unless-stopped
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -f http://localhost:5601/api/status >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+    networks:
+      - microservice-net
+
+  elk-init:
+    image: curlimages/curl:latest
+    container_name: elk-init
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kibana:
+        condition: service_healthy
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - KIBANA_URL=http://kibana:5601
+    volumes:
+      - ./elk/init-elk.sh:/init-elk.sh:ro
+    entrypoint: ["/bin/sh", "/init-elk.sh"]
+    networks:
+      - microservice-net
+
+  filebeat:
+    image: elastic/filebeat:9.5.7
+    container_name: filebeat-logs
+    user: root
+    restart: unless-stopped
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      elk-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./elk/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - filebeat_data:/usr/share/filebeat/data
+      - api_gateway_logs:/var/log/api-gateway:ro
+      - user_service_logs:/var/log/user-service:ro
+      - storage_service_logs:/var/log/storage-service:ro
+      - agent_service_logs:/var/log/agent-service:ro
+    networks:
+      - microservice-net
+
+volumes:
+  elasticsearch_data:
+  filebeat_data:
+  api_gateway_logs:
+  user_service_logs:
+  storage_service_logs:
+  agent_service_logs:

@@ -3,6 +3,7 @@ package vn.edu.hust.kat.agentservice.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +30,7 @@ import vn.edu.hust.kat.agentservice.service.UndoService;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
 import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.util.List;
 import java.util.UUID;
@@ -62,8 +64,15 @@ public class AgentChatController {
         turnContext.setRequestId(requestId);
         String conversationId = turnContext.getConversationId().toString();
         String memoryId = ChatConversationService.buildMemoryId(userUuid, turnContext.getConversationId());
-        log.info("Incoming chat request from user: {}, conversationId: {}, turnId: {}, requestId: {}",
-                userUuid, conversationId, turnContext.getTurnId(), requestId);
+        MDC.put(EcsLogFields.AGENT_CONVERSATION_ID, conversationId);
+        if (turnContext.getTurnId() != null) {
+            MDC.put(EcsLogFields.AGENT_TURN_ID, turnContext.getTurnId().toString());
+        }
+        log.atInfo()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.chat.turn_start")
+                .addKeyValue(EcsLogFields.AGENT_TURN_NUMBER, turnContext.getTurnNumber())
+                .log("Started chat turn");
 
         String effectiveMessage = buildEffectiveMessage(request.getMessage(), request.getConfirmationToken());
         userContextManager.setCurrentConfirmationToken(request.getConfirmationToken());
@@ -88,6 +97,15 @@ public class AgentChatController {
                         intentDecision.getDirectReply(),
                         false
                 );
+                log.atInfo()
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.chat.turn_direct_reply")
+                        .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                        .addKeyValue(EcsLogFields.AGENT_TURN_NUMBER, turnContext.getTurnNumber())
+                        .addKeyValue(EcsLogFields.AGENT_ROUTED, false)
+                        .addKeyValue(EcsLogFields.AGENT_CANCELLED, false)
+                        .addKeyValue(EcsLogFields.AGENT_INTENT_CATEGORY, intentDecision.getCategory().name())
+                        .log("Completed turn via direct router reply");
                 ChatResponse shortCircuitResponse = ChatResponse.builder()
                         .conversationId(conversationId)
                         .turnId(turnContext.getTurnId())
@@ -109,6 +127,16 @@ public class AgentChatController {
             List<AuditActionSummaryDto> undoableActions =
                     chatConversationService.completeTurn(turnContext, request.getMessage(), reply);
 
+            log.atInfo()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.chat.turn_complete")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.AGENT_TURN_NUMBER, turnContext.getTurnNumber())
+                    .addKeyValue(EcsLogFields.AGENT_ROUTED, true)
+                    .addKeyValue(EcsLogFields.AGENT_CANCELLED, false)
+                    .addKeyValue(EcsLogFields.AGENT_INTENT_CATEGORY, intentDecision.getCategory().name())
+                    .log("Completed agent chat turn");
+
             ChatResponse response = ChatResponse.builder()
                     .conversationId(conversationId)
                     .turnId(turnContext.getTurnId())
@@ -128,6 +156,8 @@ public class AgentChatController {
             agentExecutionRegistry.unregister(userUuid, requestId);
             userContextManager.clearCurrentTurnContext();
             userContextManager.clearCurrentConfirmationToken();
+            MDC.remove(EcsLogFields.AGENT_CONVERSATION_ID);
+            MDC.remove(EcsLogFields.AGENT_TURN_ID);
         }
     }
 
@@ -187,9 +217,14 @@ public class AgentChatController {
         String cancelReply = buildCancelReplyMessage(totalActions, undoneCount, failedCount);
         chatConversationService.recordCancelledTurn(turnContext, rawUserMessage, cancelReply);
 
-        log.info("Finalized cancelled turn: user={}, conv={}, turn={}, totalActions={}, undone={}, failed={}",
-                userUuid, turnContext.getConversationId(), turnContext.getTurnId(),
-                totalActions, undoneCount, failedCount);
+        log.atInfo()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.chat.turn_cancelled")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, failedCount == 0 ? "success" : "failure")
+                .addKeyValue(EcsLogFields.AGENT_CANCELLED, true)
+                .addKeyValue(EcsLogFields.AGENT_TURN_NUMBER, turnContext.getTurnNumber())
+                .log("Finalized cancelled turn: totalActions={}, undone={}, failed={}",
+                        totalActions, undoneCount, failedCount);
 
         return ChatResponse.builder()
                 .conversationId(turnContext.getConversationId().toString())

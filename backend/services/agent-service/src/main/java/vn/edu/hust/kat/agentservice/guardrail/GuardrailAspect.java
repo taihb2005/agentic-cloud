@@ -23,6 +23,7 @@ import vn.edu.hust.kat.agentservice.guardrail.snapshot.UndoSnapshotCaptureServic
 import vn.edu.hust.kat.agentservice.guardrail.snapshot.payload.UndoSnapshotPayload;
 import vn.edu.hust.kat.agentservice.service.ActionConfirmationService;
 import vn.edu.hust.kat.agentservice.service.AuditService;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -67,7 +68,13 @@ public class GuardrailAspect {
                 ? readAction.description() + " | args=" + argsStr
                 : argsStr;
 
-        log.debug("[GUARDRAIL] User {} executing read action {} ({}): args={}", userId, methodName, readAction.description(), argsStr);
+        log.atDebug()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TIER, "READ")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, actionType)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_NAME, methodName)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, targetNodeId)
+                .log("[GUARDRAIL] Executing read action {}", methodName);
 
         try {
             Object result = joinPoint.proceed();
@@ -96,7 +103,15 @@ public class GuardrailAspect {
         String argsStr = Arrays.toString(rawArgs);
         String targetNodeId = extractSafeTargetNodeId(safeAction.actionType(), rawArgs);
 
-        log.info("[GUARDRAIL] User {} executing safe action {} (supportUndo={}): args={}", userId, safeAction.actionType(), safeAction.supportUndo(), argsStr);
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.tool.execute")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TIER, "SAFE")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, safeAction.actionType())
+                .addKeyValue(EcsLogFields.AGENT_TOOL_NAME, methodName)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, targetNodeId)
+                .log("[GUARDRAIL] Executing safe action {}", safeAction.actionType());
 
         Object targetBean = joinPoint.getTarget();
         UndoSnapshotPayload preSnapshot = null;
@@ -161,8 +176,17 @@ public class GuardrailAspect {
                     );
 
             if (!validation.isValid()) {
-                log.warn("[GUARDRAIL] User {} blocked on tool {} (action={}, node={}): {}",
-                        userId, methodName, sensitiveAction.actionType(), targetNodeId, validation.getReason());
+                log.atWarn()
+                        .addMarker(EcsLogFields.MARKER_SECURITY)
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.guardrail.hitl_challenge")
+                        .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                        .addKeyValue(EcsLogFields.AGENT_TOOL_TIER, "SENSITIVE")
+                        .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, sensitiveAction.actionType())
+                        .addKeyValue(EcsLogFields.AGENT_TOOL_NAME, methodName)
+                        .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, targetNodeId)
+                        .addKeyValue(EcsLogFields.AGENT_HITL_STATUS, AgentAuditLog.HitlStatus.REQUIRED.name())
+                        .log("[GUARDRAIL] Blocked sensitive tool {} awaiting HITL confirmation", methodName);
 
                 recordAudit(userId, turnContext, sensitiveAction.actionType(), methodName, targetNodeId, argsStr,
                         null, AgentAuditLog.Status.BLOCKED, AgentAuditLog.HitlStatus.REQUIRED, validation.getReason());
@@ -189,8 +213,16 @@ public class GuardrailAspect {
             );
         }
 
-        log.info("[GUARDRAIL - SENSITIVE APPROVED] User {} executing sensitive action {} on node {} (supportUndo={})",
-                userId, sensitiveAction.actionType(), targetNodeId, sensitiveAction.supportUndo());
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.tool.execute")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TIER, "SENSITIVE")
+                .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, sensitiveAction.actionType())
+                .addKeyValue(EcsLogFields.AGENT_TOOL_NAME, methodName)
+                .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, targetNodeId)
+                .addKeyValue(EcsLogFields.AGENT_HITL_STATUS, hitlStatus.name())
+                .log("[GUARDRAIL] Executing approved sensitive action {}", sensitiveAction.actionType());
 
         try {
             Object result = joinPoint.proceed();

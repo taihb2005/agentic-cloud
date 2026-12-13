@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.config.KafkaTopicProperties;
 import vn.edu.hust.kat.storageservice.entity.InboxEvent;
 import vn.edu.hust.kat.storageservice.kafka.event.NodePermanentDeleteEvent;
@@ -48,10 +49,15 @@ public class NodePermanentDeleteConsumer {
 
             UUID eventId = event.getEventId();
 
-            log.info("Xử lý yêu cầu xóa thùng rác của event {}", event);
-
             if (inboxEventRepository.existsByEventIdAndConsumer(eventId, CONSUMER_NAME)) {
-                log.info("Event {} đã được xử lý trước đó, bỏ qua", eventId);
+                log.atInfo()
+                        .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.inbox.duplicate_skipped")
+                        .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                        .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, CONSUMER_NAME)
+                        .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, eventId.toString())
+                        .log("Skipped duplicate permanent-delete event {}", eventId);
                 return;
             }
 
@@ -83,8 +89,25 @@ public class NodePermanentDeleteConsumer {
                 quotaService.subtractToUserCurrentQuota(userId, size);
             }
 
+            log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.node.permanent_delete")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                    .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, CONSUMER_NAME)
+                    .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, eventId.toString())
+                    .addKeyValue(EcsLogFields.USER_ID, userId != null ? userId.toString() : null)
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_COUNT, event.getObjects().size())
+                    .log("Completed permanent delete event {}", eventId);
+
         } catch (DataIntegrityViolationException ex) {
-            log.info("Event đã được xử lý trước đó, bỏ qua");
+            log.atInfo()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.inbox.duplicate_skipped")
+                    .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                    .addKeyValue(EcsLogFields.MESSAGING_CONSUMER_GROUP, CONSUMER_NAME)
+                    .log("Skipped duplicate permanent-delete event via inbox constraint");
         }
         catch (Exception ex) {
             throw new RuntimeException("Xử lý sự kiện xóa node thất bại", ex);

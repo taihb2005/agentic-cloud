@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 import vn.edu.hust.kat.apigateway.config.GatewayI18nConfig;
 import vn.edu.hust.kat.common.api.response.ApiResponse;
 import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.util.Locale;
 
@@ -34,10 +35,10 @@ public class GlobalExceptionHandler implements ErrorWebExceptionHandler {
             ServerWebExchange exchange,
             Throwable exception
     ) {
-        log.error("Unhandled gateway exception: {}", exception.toString());
         ServerHttpResponse response = exchange.getResponse();
 
         if (response.isCommitted()) {
+            log.error("Unhandled gateway exception after response commit", exception);
             return Mono.error(exception);
         }
 
@@ -49,6 +50,19 @@ public class GlobalExceptionHandler implements ErrorWebExceptionHandler {
             statusCode = HttpStatus.valueOf(responseStatusException.getStatusCode().value());
             message = resolveResponseStatusMessage(locale, statusCode, responseStatusException);
         }
+
+        exchange.getAttributes().put(EcsLogFields.APP_API_CODE, statusCode.value());
+        exchange.getAttributes().put(EcsLogFields.APP_API_SUCCESS, false);
+
+        log.atError()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "web")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "gateway.request.error")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                .addKeyValue(EcsLogFields.APP_API_CODE, statusCode.value())
+                .addKeyValue(EcsLogFields.APP_API_SUCCESS, false)
+                .setCause(exception)
+                .log("Gateway request failed with apiCode={} for path={}",
+                        statusCode.value(), exchange.getRequest().getURI().getPath());
 
         ApiResponse<String> error = ApiResponse.error(message, statusCode);
 

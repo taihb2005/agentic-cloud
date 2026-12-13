@@ -15,6 +15,7 @@ import vn.edu.hust.kat.agentservice.repository.AgentAuditLogRepository;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.time.Instant;
 import java.util.*;
@@ -177,8 +178,15 @@ public class UndoService {
             originalLog.setUndoneByLog(compensatingLog);
             auditLogRepository.save(originalLog);
 
-            log.info("Successfully undid auditLog={} with compensatingLog={} ({})",
-                    originalLog.getId(), compensatingLog.getId(), payload.getInverseActionType());
+            log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.undo.execute")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, originalLog.getActionType())
+                    .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, originalLog.getTargetNodeId())
+                    .addKeyValue(EcsLogFields.AGENT_UNDO_STATUS, AgentAuditLog.UndoStatus.UNDONE.name())
+                    .log("Undid auditLog={} via compensatingLog={}", originalLog.getId(), compensatingLog.getId());
 
             return UndoActionResponse.builder()
                     .auditLogId(originalLog.getId())
@@ -211,7 +219,16 @@ public class UndoService {
             originalLog.setUndoStatus(AgentAuditLog.UndoStatus.UNDO_FAILED);
             auditLogRepository.save(originalLog);
 
-            log.error("Failed to undo auditLog={}: {}", originalLog.getId(), e.getMessage());
+            log.atError()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.undo.execute")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.AGENT_TOOL_ACTION_TYPE, originalLog.getActionType())
+                    .addKeyValue(EcsLogFields.AGENT_TOOL_TARGET_NODE_ID, originalLog.getTargetNodeId())
+                    .addKeyValue(EcsLogFields.AGENT_UNDO_STATUS, AgentAuditLog.UndoStatus.UNDO_FAILED.name())
+                    .setCause(e)
+                    .log("Failed to undo auditLog={}", originalLog.getId());
             throw e;
         }
     }

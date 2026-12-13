@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.kafka.event.BaseEvent;
 import vn.edu.hust.kat.common.kafka.payload.UserDeletedPayload;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.LogMasker;
 import vn.edu.hust.kat.userservice.dto.response.UserResponse;
 import vn.edu.hust.kat.userservice.dto.response.UserSearchResponse;
 import vn.edu.hust.kat.userservice.dto.response.UserStorageResponse;
@@ -81,10 +83,17 @@ public class UserService {
         Pageable pageable = PageRequest.of(0, pageSize);
         String searchPattern = (query != null) ? query.trim() : "";
 
-        return userRepository.searchUsers(searchPattern, callerId, pageable)
+        List<UserSearchResponse> results = userRepository.searchUsers(searchPattern, callerId, pageable)
                 .stream()
                 .map(UserSearchResponse::from)
                 .toList();
+        log.atDebug()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "iam")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "user.search")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.USER_RESULT_COUNT, results.size())
+                .log("Executed user search");
+        return results;
     }
 
     @Transactional
@@ -106,7 +115,15 @@ public class UserService {
         userRepository.delete(user);
         userRepository.flush();
 
-        log.info("Hard deleted user: id={}, username={}, email={}", userIdStr, username, email);
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addMarker(EcsLogFields.MARKER_SECURITY)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "iam")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "user.hard_delete")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.USER_TARGET_ID, userIdStr)
+                .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(email))
+                .log("Hard deleted user");
 
         BaseEvent<UserDeletedPayload> event = BaseEvent.<UserDeletedPayload>builder()
                 .eventId(UUID.randomUUID().toString())

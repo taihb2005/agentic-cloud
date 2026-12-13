@@ -5,6 +5,8 @@ import vn.edu.hust.kat.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.kafka.event.BaseEvent;
 import vn.edu.hust.kat.common.kafka.payload.UserCreatedPayload;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.LogMasker;
 import vn.edu.hust.kat.userservice.dto.request.LoginRequest;
 import vn.edu.hust.kat.userservice.dto.request.RefreshTokenRequest;
 import vn.edu.hust.kat.userservice.dto.request.RegisterRequest;
@@ -22,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,7 +67,14 @@ public class AuthService {
                 .build();
 
         user = userRepository.save(user);
-        log.info("New user registered: {}", user.getEmail());
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.register")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.USER_ID, user.getId().toString())
+                .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(user.getEmail()))
+                .log("New user registered");
 
         //Send user created event to kafka
         BaseEvent<UserCreatedPayload> event = BaseEvent.<UserCreatedPayload>builder()
@@ -90,9 +100,21 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
-        );
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
+            );
+        } catch (AuthenticationException ex) {
+            log.atWarn()
+                    .addMarker(EcsLogFields.MARKER_SECURITY)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.login")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(request.getUsername()))
+                    .addKeyValue(EcsLogFields.AUTH_FAILURE_REASON, ex.getClass().getSimpleName())
+                    .log("Authentication failed");
+            throw ex;
+        }
 
         User user = userRepository.findByUsername(request.getUsername())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", request.getUsername()));
@@ -103,16 +125,41 @@ public class AuthService {
         String accessToken = jwtService.generateToken(user, JwtService.TokenType.ACCESS_TOKEN);
         String refreshToken = createRefreshToken(user);
 
-        log.info("User logged in: {}", user.getEmail());
+        log.atInfo()
+                .addMarker(EcsLogFields.MARKER_AUDIT)
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.login")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.USER_ID, user.getId().toString())
+                .addKeyValue(EcsLogFields.AUTH_IDENTIFIER_MASKED, LogMasker.maskEmail(user.getEmail()))
+                .log("User logged in");
         return buildAuthResponse(user, accessToken, refreshToken);
     }
 
     @Transactional
     public AuthResponse refresh(RefreshTokenRequest request) {
         RefreshToken token = refreshTokenRepository.findByToken(request.getRefreshToken())
-                .orElseThrow(() -> new BadRequestException("user.auth.invalid_token"));
+                .orElseThrow(() -> {
+                    log.atWarn()
+                            .addMarker(EcsLogFields.MARKER_SECURITY)
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.token_refresh")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                            .addKeyValue(EcsLogFields.AUTH_TOKEN_TYPE, "REFRESH_TOKEN")
+                            .addKeyValue(EcsLogFields.AUTH_FAILURE_REASON, "INVALID_TOKEN")
+                            .log("Refresh token not found");
+                    return new BadRequestException("user.auth.invalid_token");
+                });
 
         if (token.isRevoked() || !jwtService.isTokenValid(token.getToken())) {
+            log.atWarn()
+                    .addMarker(EcsLogFields.MARKER_SECURITY)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.token_refresh")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.AUTH_TOKEN_TYPE, "REFRESH_TOKEN")
+                    .addKeyValue(EcsLogFields.AUTH_FAILURE_REASON, token.isRevoked() ? "TOKEN_REVOKED" : "TOKEN_EXPIRED")
+                    .log("Refresh token rejected");
             throw new BadRequestException("user.auth.expired_token");
         }
 
@@ -125,6 +172,14 @@ public class AuthService {
         String newAccessToken = jwtService.generateToken(user, JwtService.TokenType.ACCESS_TOKEN);
         String newRefreshToken = createRefreshToken(user);
 
+        log.atInfo()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.token_refresh")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.USER_ID, user.getId().toString())
+                .addKeyValue(EcsLogFields.AUTH_TOKEN_TYPE, "REFRESH_TOKEN")
+                .log("Refresh token rotated");
+
         return buildAuthResponse(user, newAccessToken, newRefreshToken);
     }
 
@@ -133,6 +188,14 @@ public class AuthService {
         refreshTokenRepository.findByToken(refreshToken).ifPresent(token -> {
             token.setRevokesAt(LocalDateTime.now());
             refreshTokenRepository.save(token);
+            log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "authentication")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "auth.logout")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.USER_ID, token.getUser().getId().toString())
+                    .addKeyValue(EcsLogFields.AUTH_TOKEN_TYPE, "REFRESH_TOKEN")
+                    .log("User logged out and refresh token revoked");
         });
     }
 

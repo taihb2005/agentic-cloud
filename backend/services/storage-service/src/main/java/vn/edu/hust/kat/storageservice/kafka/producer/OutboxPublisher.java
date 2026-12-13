@@ -7,6 +7,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
+import vn.edu.hust.kat.common.logging.MdcContextPropagator;
 import vn.edu.hust.kat.storageservice.entity.OutboxEvent;
 import vn.edu.hust.kat.storageservice.repository.OutboxEventRepository;
 import vn.edu.hust.kat.storageservice.service.OutboxService;
@@ -45,17 +47,45 @@ public class OutboxPublisher {
                 event.getTopic(),
                 event.getEventKey(),
                 event.getPayload().toString()
-            ).whenComplete((result, ex) -> {
+            ).whenComplete(MdcContextPropagator.wrap((result, ex) -> {
                 if (ex == null) {
-                    log.info("Event outbox gửi thành công: {}", result.getRecordMetadata().offset());
+                    log.atInfo()
+                            .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "process")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.outbox.publish")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                            .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                            .addKeyValue(EcsLogFields.MESSAGING_DESTINATION, event.getTopic())
+                            .addKeyValue(EcsLogFields.MESSAGING_OFFSET, result.getRecordMetadata().offset())
+                            .addKeyValue(EcsLogFields.STORAGE_OUTBOX_ID, String.valueOf(event.getId()))
+                            .addKeyValue(EcsLogFields.STORAGE_OUTBOX_RETRY_COUNT, event.getRetryCount())
+                            .log("Published outbox event {}", event.getId());
                 } else {
-                    log.error("Gửi event outbox thất bại: {}", ex.getMessage());
+                    log.atError()
+                            .addMarker(EcsLogFields.MARKER_INTEGRATION)
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "process")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.outbox.publish")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                            .addKeyValue(EcsLogFields.MESSAGING_SYSTEM, "kafka")
+                            .addKeyValue(EcsLogFields.MESSAGING_DESTINATION, event.getTopic())
+                            .addKeyValue(EcsLogFields.STORAGE_OUTBOX_ID, String.valueOf(event.getId()))
+                            .addKeyValue(EcsLogFields.STORAGE_OUTBOX_RETRY_COUNT, event.getRetryCount())
+                            .setCause(ex)
+                            .log("Failed to publish outbox event {}", event.getId());
                 }
-            });;
+            }));
 
             outboxService.markPublished(event.getId());
 
         } catch (Exception ex) {
+            log.atError()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "process")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.outbox.retry_failed")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.STORAGE_OUTBOX_ID, String.valueOf(event.getId()))
+                    .addKeyValue(EcsLogFields.STORAGE_OUTBOX_RETRY_COUNT, event.getRetryCount())
+                    .setCause(ex)
+                    .log("Outbox dispatch exception for event {}", event.getId());
             outboxService.markFailed(event.getId(), ex.getMessage());
         }
     }

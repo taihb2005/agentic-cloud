@@ -1,6 +1,7 @@
 plugins {
     id("java")
     id("vn.edu.hust.kat.spring-boot-conventions")
+    id("vn.edu.hust.kat.visualization-conventions")
 }
 
 group = "vn.edu.hust.kat.apigateway"
@@ -62,4 +63,6 @@ dependencies {
 
     implementation(project(":common"))
     implementation(project(":common-proto"))
+
+    implementation(libs.io.opentelemetry.api)
 }

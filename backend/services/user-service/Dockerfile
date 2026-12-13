@@ -45,7 +45,7 @@ COPY services/user-service/src ./services/user-service/src
 RUN ./gradlew :services:user-service:bootJar -x test --no-daemon --no-watch-fs
 
 
-# ── Stage 2: Runtime ───────────────────────────────────────────────────────
+# ── Stage: Production ───────────────────────────────────────────────────────
 FROM eclipse-temurin:21-jre
 
 WORKDIR /app
@@ -53,18 +53,21 @@ WORKDIR /app
 RUN groupadd --system appgroup \
     && useradd --system --gid appgroup appuser \
     && mkdir -p /var/log/user-service \
-    && touch /var/log/user-service/app.log \
     && chown -R appuser:appgroup /var/log/user-service \
-    && chmod 664 /var/log/user-service/app.log
+    && chmod 775 /var/log/user-service
 
 COPY --from=builder \
     /app/services/user-service/build/libs/*.jar \
     ./app.jar
 
-RUN chown appuser:appgroup /app/app.jar
+COPY --from=builder \
+    /app/services/user-service/build/agent/opentelemetry-javaagent.jar \
+    ./opentelemetry-javaagent.jar
+
+RUN chown appuser:appgroup /app/app.jar /app/opentelemetry-javaagent.jar
 
 USER appuser
 
 EXPOSE 8081
 
-ENTRYPOINT ["java", "-Duser.timezone=Asia/Ho_Chi_Minh", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-javaagent:/app/opentelemetry-javaagent.jar", "-Dotel.instrumentation.common.logging.trace-id=trace.id", "-Dotel.instrumentation.common.logging.span-id=span.id", "-Dotel.instrumentation.common.logging.trace-flags=trace.flags", "-Dotel.logs.exporter=none", "-Duser.timezone=Asia/Ho_Chi_Minh", "-jar", "app.jar"]

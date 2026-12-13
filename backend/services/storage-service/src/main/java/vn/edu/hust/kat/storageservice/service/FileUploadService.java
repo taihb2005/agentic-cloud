@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.config.MinioProperties;
 import vn.edu.hust.kat.storageservice.dto.request.AbortMultipartUploadRequest;
 import vn.edu.hust.kat.storageservice.dto.request.CompleteMultipartUploadRequest;
@@ -67,8 +68,17 @@ public class FileUploadService {
                 : minioProperties.getDefaultQuotaBytes();
 
         if (currentQuota + totalRequestedBytes > maxQuota) {
-            log.warn("Dung lượng vượt quá quota cho userId={}: current={}, requested={}, max={}",
-                    userId, currentQuota, totalRequestedBytes, maxQuota);
+            double usagePct = maxQuota > 0 ? Math.min(100.0, (currentQuota * 100.0) / maxQuota) : 100.0;
+            log.atWarn()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.quota.exceeded")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.STORAGE_QUOTA_CURRENT, currentQuota)
+                    .addKeyValue(EcsLogFields.STORAGE_QUOTA_REQUESTED, totalRequestedBytes)
+                    .addKeyValue(EcsLogFields.STORAGE_QUOTA_MAX, maxQuota)
+                    .addKeyValue(EcsLogFields.STORAGE_QUOTA_USAGE_PCT, usagePct)
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_COUNT, request.getFiles().size())
+                    .log("Upload rejected: quota exceeded for userId={}", userId);
             throw new BadRequestException("Dung lượng tải lên vượt quá giới hạn lưu trữ cho phép (Quota exceeded)");
         }
 
@@ -168,8 +178,17 @@ public class FileUploadService {
                         .expiresAt(null)
                         .build());
 
-                log.info("File '{}' (hash: {}) đã tồn tại trên MinIO. Đã tạo node {} với instant_uploaded=true cho user {}",
-                        fileName, fileHash, instantNode.getId(), userId);
+                log.atInfo()
+                        .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                        .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.upload.deduplicated")
+                        .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                        .addKeyValue(EcsLogFields.STORAGE_NODE_ID, instantNode.getId())
+                        .addKeyValue(EcsLogFields.STORAGE_NODE_PARENT_ID, parentFolder.getId())
+                        .addKeyValue(EcsLogFields.STORAGE_UPLOAD_MODE, "DEDUPLICATED")
+                        .addKeyValue(EcsLogFields.STORAGE_FILE_SIZE_BYTES, fileSize)
+                        .addKeyValue(EcsLogFields.STORAGE_FILE_MIME_TYPE, instantNode.getMimeType())
+                        .addKeyValue(EcsLogFields.STORAGE_FILE_HASH, fileHash)
+                        .log("Instant deduplicated upload node {}", instantNode.getId());
 
             } else {
                 // Tạo một bản ghi File Node trong Database với trạng thái PENDING
@@ -212,8 +231,18 @@ public class FileUploadService {
                     );
                     presignedUrls.add(multipartResponse);
 
-                    log.info("Đã tạo pending node {} và phiên multipart uploadId={} ({} parts) cho file '{}' (hash: {})",
-                            pendingNode.getId(), uploadId, multipartResponse.getTotalParts(), fileName, fileHash);
+                    log.atInfo()
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.upload.presign")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                            .addKeyValue(EcsLogFields.STORAGE_NODE_ID, pendingNode.getId())
+                            .addKeyValue(EcsLogFields.STORAGE_NODE_PARENT_ID, parentFolder.getId())
+                            .addKeyValue(EcsLogFields.STORAGE_UPLOAD_MODE, "MULTIPART_NEW")
+                            .addKeyValue(EcsLogFields.STORAGE_UPLOAD_PART_COUNT, multipartResponse.getTotalParts())
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_SIZE_BYTES, fileSize)
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_MIME_TYPE, mimeType)
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_HASH, fileHash)
+                            .log("Issued multipart upload URLs for node {}", pendingNode.getId());
                 } else {
                     // File nhỏ (< 100 MB): Trả về 1 Presigned URL với quyền PUT
                     int expirySeconds = minioProperties.getPresignedUrlExpirySeconds();
@@ -231,8 +260,17 @@ public class FileUploadService {
                             .expiresAt(expiresAt)
                             .build());
 
-                    log.info("Đã tạo pending node {} và presigned PUT URL cho file '{}' (hash: {})",
-                            pendingNode.getId(), fileName, fileHash);
+                    log.atInfo()
+                            .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                            .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.upload.presign")
+                            .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                            .addKeyValue(EcsLogFields.STORAGE_NODE_ID, pendingNode.getId())
+                            .addKeyValue(EcsLogFields.STORAGE_NODE_PARENT_ID, parentFolder.getId())
+                            .addKeyValue(EcsLogFields.STORAGE_UPLOAD_MODE, "SINGLE")
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_SIZE_BYTES, fileSize)
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_MIME_TYPE, mimeType)
+                            .addKeyValue(EcsLogFields.STORAGE_FILE_HASH, fileHash)
+                            .log("Issued single presigned PUT URL for node {}", pendingNode.getId());
                 }
             }
         }
@@ -316,8 +354,16 @@ public class FileUploadService {
             quotaService.addToUserCurrentQuota(userId, node.getSizeBytes());
         }
 
-        log.info("Đã ghép mảnh thành công node {} (etag={}, size={}) cho user {}",
-                node.getId(), node.getEtag(), node.getSizeBytes(), userId);
+        log.atInfo()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.upload.multipart_complete")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.STORAGE_NODE_ID, node.getId())
+                .addKeyValue(EcsLogFields.STORAGE_UPLOAD_PART_COUNT, parts.size())
+                .addKeyValue(EcsLogFields.STORAGE_FILE_SIZE_BYTES, node.getSizeBytes())
+                .addKeyValue(EcsLogFields.STORAGE_MINIO_BUCKET, node.getStorageBucketName())
+                .addKeyValue(EcsLogFields.STORAGE_MINIO_OBJECT_KEY, node.getS3ObjectKey())
+                .log("Completed multipart upload for node {}", node.getId());
 
         return NodeResponse.from(node);
     }
@@ -339,7 +385,12 @@ public class FileUploadService {
                 node.getMultipartUploadId()
         );
         fsNodeRepository.delete(node);
-        log.info("Đã hủy phiên multipart và xóa pending node {} cho user {}", nodeId, userId);
+        log.atInfo()
+                .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.upload.multipart_abort")
+                .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                .addKeyValue(EcsLogFields.STORAGE_NODE_ID, nodeId)
+                .log("Aborted multipart upload and deleted pending node {}", nodeId);
     }
 
     private PresignedUrlResponse buildResumableMultipartResponse(

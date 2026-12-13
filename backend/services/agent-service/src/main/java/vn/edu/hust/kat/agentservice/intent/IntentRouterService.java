@@ -20,6 +20,7 @@ import vn.edu.hust.kat.agentservice.config.IntentRouterConfig;
 import vn.edu.hust.kat.agentservice.exception.AgentExecutionCancelledException;
 import vn.edu.hust.kat.agentservice.memory.RedisChatMemoryStore;
 import vn.edu.hust.kat.common.i18n.I18nMessages;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -102,22 +103,41 @@ public class IntentRouterService {
             Integer outputTokens = usage != null ? usage.outputTokenCount() : null;
 
             IntentDecision decision = parseAndNormalizeDecision(rawContent, inputTokens, outputTokens);
-            log.info(
-                    "IntentRouter decision: action={}, category={}, confidence={}, latencyMs={}, inputTokens={}, outputTokens={}, planSummary={}",
-                    decision.getAction(),
-                    decision.getCategory(),
-                    decision.getConfidence(),
-                    latencyMs,
-                    inputTokens,
-                    outputTokens,
-                    decision.getPlanSummary()
-            );
+            var event = log.atInfo()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.intent.classify")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.AGENT_INTENT_ACTION, decision.getAction().name())
+                    .addKeyValue(EcsLogFields.AGENT_INTENT_CATEGORY, decision.getCategory().name())
+                    .addKeyValue(EcsLogFields.AGENT_INTENT_CONFIDENCE, decision.getConfidence())
+                    .addKeyValue(EcsLogFields.AGENT_LLM_PURPOSE, "INTENT_ROUTER")
+                    .addKeyValue(EcsLogFields.AGENT_LLM_MODEL, properties.getModelName())
+                    .addKeyValue(EcsLogFields.AGENT_LLM_LATENCY_MS, latencyMs);
+            if (inputTokens != null) {
+                event.addKeyValue(EcsLogFields.AGENT_LLM_INPUT_TOKENS, inputTokens);
+            }
+            if (outputTokens != null) {
+                event.addKeyValue(EcsLogFields.AGENT_LLM_OUTPUT_TOKENS, outputTokens);
+            }
+            if (inputTokens != null && outputTokens != null) {
+                event.addKeyValue(EcsLogFields.AGENT_LLM_TOTAL_TOKENS, inputTokens + outputTokens);
+            }
+            event.log("IntentRouter classified turn: action={}, category={}", decision.getAction(), decision.getCategory());
             return decision;
         } catch (AgentExecutionCancelledException cancelledEx) {
             throw cancelledEx;
         } catch (Exception ex) {
             long latencyMs = (System.nanoTime() - startNanos) / 1_000_000L;
-            log.warn("IntentRouter failed after {}ms ({}): {}", latencyMs, ex.getClass().getSimpleName(), ex.getMessage());
+            log.atWarn()
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "ai")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "agent.intent.fallback")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "failure")
+                    .addKeyValue(EcsLogFields.AGENT_LLM_PURPOSE, "INTENT_ROUTER")
+                    .addKeyValue(EcsLogFields.AGENT_LLM_MODEL, properties.getModelName())
+                    .addKeyValue(EcsLogFields.AGENT_LLM_LATENCY_MS, latencyMs)
+                    .addKeyValue(EcsLogFields.AGENT_INTENT_BYPASS_REASON, properties.isFailOpen() ? "router_error_fail_open" : "router_error_fail_closed")
+                    .setCause(ex)
+                    .log("IntentRouter failed after {}ms", latencyMs);
             if (properties.isFailOpen()) {
                 return IntentDecision.fallbackAllow("router_error_fail_open: " + ex.getMessage());
             }

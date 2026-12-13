@@ -71,8 +71,6 @@ logging:
   level:
     root: WARN
     vn.edu.hust.kat.userservice: INFO
-  file:
-    name: /var/log/user-service/app.log
 
 springdoc:
   swagger-ui:

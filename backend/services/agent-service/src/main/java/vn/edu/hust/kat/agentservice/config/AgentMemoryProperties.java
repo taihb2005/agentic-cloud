@@ -11,8 +11,8 @@ import org.springframework.context.annotation.Configuration;
 @Setter
 public class AgentMemoryProperties {
 
-    private int maxMessages = 20;
-    private long sessionTtlMinutes = 45;
-    private double minScore = 0.68;
-    private int ragMaxResults = 5;
+    private int maxMessages;
+    private long sessionTtlMinutes;
+    private double minScore;
+    private int ragMaxResults;
 }

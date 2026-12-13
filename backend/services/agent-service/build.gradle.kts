@@ -1,6 +1,7 @@
 plugins {
     java
     id("vn.edu.hust.kat.spring-boot-conventions")
+    id("vn.edu.hust.kat.visualization-conventions")
 }
 
 group = "vn.edu.hust.kat.agentservice"
@@ -72,6 +73,11 @@ dependencies {
     // ============================================================
     implementation(project(":common"))
     implementation(project(":common-proto"))
+
+    // ============================================================
+    // Dev Tools
+    // ============================================================
+    developmentOnly(libs.spring.boot.devtools)
 
     // ============================================================
     // Lombok

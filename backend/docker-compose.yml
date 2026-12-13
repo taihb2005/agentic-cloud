@@ -2,6 +2,7 @@ name: agentic-cloud-backend
 
 include:
   - docker/infra.yml
+  - docker/visualization.yml
   - api-gateway/docker-compose.yml
   - services/user-service/docker-compose.yml
   - services/storage-service/docker-compose.yml

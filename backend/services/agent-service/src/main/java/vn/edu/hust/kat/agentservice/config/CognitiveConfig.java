@@ -47,6 +47,12 @@ public class CognitiveConfig {
     @Value("${app.llm.openai.embedding-model:text-embedding-3-small}")
     private String embeddingModelName;
 
+    @Value("${app.llm.openai.log-requests:false}")
+    private boolean logLlmRequests;
+
+    @Value("${app.llm.openai.log-responses:false}")
+    private boolean logLlmResponses;
+
     @Bean
     @Primary
     public ChatModel ChatModel() {
@@ -59,8 +65,8 @@ public class CognitiveConfig {
                 .httpClientBuilder(JdkHttpClient.builder()
                         .connectTimeout(Duration.ofSeconds(15))
                         .readTimeout(Duration.ofSeconds(120)))
-                .logRequests(true)
-                .logResponses(true)
+                .logRequests(logLlmRequests)
+                .logResponses(logLlmResponses)
                 .build();
     }
 
@@ -107,8 +113,8 @@ public class CognitiveConfig {
                 .httpClientBuilder(JdkHttpClient.builder()
                         .connectTimeout(Duration.ofSeconds(15))
                         .readTimeout(Duration.ofSeconds(120)))
-                .logRequests(true)
-                .logResponses(true)
+                .logRequests(logLlmRequests)
+                .logResponses(logLlmResponses)
                 .build();
     }
 

@@ -2,10 +2,14 @@ server:
   port: 8089
 
 spring:
+  profiles:
+    active: ${GATEWAY_SPRING_PROFILES_ACTIVE}
+  application:
+    name: api-gateway
   data:
     redis:
-      host: ${REDIS_HOST}
-      port: ${REDIS_PORT}
+      host: ${GATEWAY_REDIS_HOST}
+      port: ${GATEWAY_REDIS_PORT}
   cloud:
     gateway:
       server:
@@ -42,3 +46,6 @@ app:
       replenish-rate: ${RATE_LIMIT_USER_REPLENISH_RATE}
       burst-capacity: ${RATE_LIMIT_USER_BURST_CAPACITY}
       requested-tokens: ${RATE_LIMIT_USER_REQUESTED_TOKENS}
+  logging:
+    dataset: agentic.gateway
+    service-version: 1.0.0

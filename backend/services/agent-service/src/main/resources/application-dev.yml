@@ -21,5 +21,8 @@ spring:
 
 app:
   agent:
-    pgvector:
-      enabled: ${PGVECTOR_ENABLED:true}
+    memory:
+      max-messages: ${AGENT_MEMORY_MAX_MESSAGES:20}
+      session-ttl-minutes: ${AGENT_MEMORY_SESSION_TTL_MINUTES:45}
+      min-score: ${AGENT_MEMORY_MIN_SCORE:0.68}
+      rag-max-results: ${AGENT_MEMORY_RAG_MAX_RESULTS:5}

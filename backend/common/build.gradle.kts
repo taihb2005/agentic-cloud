@@ -10,12 +10,20 @@ dependencies {
     implementation(libs.spring.web)
     compileOnly(libs.spring.boot.starter.web)
     compileOnly(libs.spring.boot.starter.validation)
+    compileOnly("ch.qos.logback:logback-classic")
+    compileOnly("org.slf4j:slf4j-api")
 
     // ============================================================
     // Lombok
     // ============================================================
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
+
+    // ============================================================
+    // Logger
+    // ============================================================
+    implementation(libs.logback.ecs.encoder)
+    compileOnly(libs.io.opentelemetry.api)
 
     implementation(libs.jackson.annotations)
 

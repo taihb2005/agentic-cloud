@@ -12,6 +12,7 @@ import vn.edu.hust.kat.common.api.exception.BadRequestException;
 import vn.edu.hust.kat.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.kat.common.api.response.BatchOperationResponse;
 import vn.edu.hust.kat.common.api.response.OperationFailure;
+import vn.edu.hust.kat.common.logging.EcsLogFields;
 import vn.edu.hust.kat.storageservice.dto.response.*;
 import vn.edu.hust.kat.storageservice.entity.FsNode;
 import vn.edu.hust.kat.storageservice.kafka.event.NodePermanentDeleteEvent;
@@ -381,6 +382,15 @@ public class FsNodeTrashService {
                     deleteObjects
             );
             outboxService.createNodePermanentDeleteEvent(event);
+            log.atInfo()
+                    .addMarker(EcsLogFields.MARKER_AUDIT)
+                    .addKeyValue(EcsLogFields.EVENT_CATEGORY, "file")
+                    .addKeyValue(EcsLogFields.EVENT_ACTION, "storage.node.permanent_delete")
+                    .addKeyValue(EcsLogFields.EVENT_OUTCOME, "success")
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_BATCH_ID, operationId.toString())
+                    .addKeyValue(EcsLogFields.STORAGE_NODE_COUNT, deleteObjects.size())
+                    .addKeyValue(EcsLogFields.MESSAGING_MESSAGE_ID, eventId.toString())
+                    .log("Queued asynchronous permanent delete via outbox");
         }
 
         return BatchOperationResponse.of(total, succeeded, failed);
