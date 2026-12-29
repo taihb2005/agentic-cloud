@@ -103,6 +103,7 @@ services:
 
   minio-init:
     image: taihb2005/minio-mc:1.0.0
+    tty: true
     depends_on:
       - minio
       - kafka
